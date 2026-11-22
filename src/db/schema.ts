@@ -49,6 +49,13 @@ export const practices = pgTable("practices", {
   statementDueDays: integer("statement_due_days").notNull().default(21),
   // reminders
   remindersRunAt: timestamp("reminders_run_at", { withTimezone: true }), // last automatic/manual reminder run
+  // online booking (public page at /book/<bookingSlug>)
+  bookingEnabled: boolean("booking_enabled").notNull().default(false),
+  bookingSlug: text("booking_slug").unique(),
+  bookingAutoConfirm: boolean("booking_auto_confirm").notNull().default(true), // false: staff approve each request
+  bookingLeadHours: integer("booking_lead_hours").notNull().default(4), // earliest bookable time from now
+  bookingHorizonDays: integer("booking_horizon_days").notNull().default(60),
+  bookingMessage: text("booking_message"), // shown on the booking page
   createdAt: createdAt(),
 });
 
@@ -62,6 +69,9 @@ export const locations = pgTable("locations", {
   opensMin: integer("opens_min").notNull().default(7 * 60),
   closesMin: integer("closes_min").notNull().default(18 * 60),
   slotMin: integer("slot_min").notNull().default(10),
+  // weekly office hours: day of week ("0" = Sunday) -> open intervals in minutes from midnight (see src/lib/availability.ts)
+  hours: jsonb("hours").$type<Record<string, { start: number; end: number }[]>>(),
+  closedDates: jsonb("closed_dates").$type<string[]>().notNull().default([]), // holidays, staff training days
 });
 
 export const operatories = pgTable("operatories", {
@@ -257,6 +267,8 @@ export const appointments = pgTable(
     reason: text("reason"),
     note: text("note"),
     recallTypeId: integer("recall_type_id").references((): AnyPgColumn => recallTypes.id), // booked for this recall
+    source: text("source", { enum: ["staff", "online"] }).notNull().default("staff"),
+    pendingApproval: boolean("pending_approval").notNull().default(false), // online request holding the slot until staff approve it
     createdAt: createdAt(),
   },
   (t) => [index("appointments_day").on(t.practiceId, t.date), index("appointments_patient").on(t.patientId)],
@@ -854,3 +866,58 @@ export const bridgeDevices = pgTable("bridge_devices", {
   lastSeenAt: timestamp("last_seen_at", { withTimezone: true }),
   revokedAt: timestamp("revoked_at", { withTimezone: true }),
 });
+
+// ---------------------------------------------------------------- online booking
+
+/** A visit patients can book online, and where it can go (chairs, providers). */
+export const bookingTypes = pgTable("booking_types", {
+  id: serial("id").primaryKey(),
+  practiceId: integer("practice_id").notNull().references(() => practices.id),
+  name: text("name").notNull(),
+  description: text("description"),
+  minutes: integer("minutes").notNull(),
+  audience: text("audience", { enum: ["new", "existing", "both"] }).notNull().default("both"),
+  providerKind: text("provider_kind", { enum: ["dentist", "hygienist", "any"] }).notNull().default("any"),
+  providerIds: jsonb("provider_ids").$type<number[]>().notNull().default([]), // empty = any active provider of that kind
+  operatoryIds: jsonb("operatory_ids").$type<number[]>().notNull().default([]), // empty = any chair
+  recallTypeId: integer("recall_type_id").references(() => recallTypes.id), // booking it books this recall
+  reason: text("reason"), // appointment reason on the schedule
+  active: boolean("active").notNull().default(true),
+  sort: integer("sort").notNull().default(0),
+});
+
+/**
+ * One online booking, with what the patient typed (kept as entered, for the
+ * record and for review) and how it was matched to a patient. The manage link
+ * token is stored only as its SHA-256.
+ */
+export const onlineBookings = pgTable(
+  "online_bookings",
+  {
+    id: serial("id").primaryKey(),
+    practiceId: integer("practice_id").notNull().references(() => practices.id),
+    bookingTypeId: integer("booking_type_id").notNull().references(() => bookingTypes.id),
+    appointmentId: integer("appointment_id").references(() => appointments.id),
+    patientId: integer("patient_id").references(() => patients.id),
+    status: text("status", { enum: ["booked", "pending", "declined", "cancelled"] }).notNull(),
+    needsReview: boolean("needs_review").notNull().default(false),
+    match: text("match", { enum: ["existing", "created", "returning", "unmatched", "ambiguous"] }).notNull(), // how the patient was found
+    saidNewPatient: boolean("said_new_patient").notNull(),
+    firstName: text("first_name").notNull(),
+    lastName: text("last_name").notNull(),
+    birthDate: date("birth_date").notNull(),
+    phone: text("phone"),
+    email: text("email"),
+    textOk: boolean("text_ok").notNull().default(false),
+    notes: text("notes"),
+    insuranceCarrier: text("insurance_carrier"),
+    insuranceMemberId: text("insurance_member_id"),
+    tokenHash: text("token_hash").notNull(),
+    ip: text("ip"),
+    createdAt: createdAt(),
+    decidedAt: timestamp("decided_at", { withTimezone: true }),
+    decidedBy: integer("decided_by").references(() => users.id),
+    declineReason: text("decline_reason"),
+  },
+  (t) => [index("online_bookings_practice").on(t.practiceId, t.createdAt), uniqueIndex("online_bookings_token").on(t.tokenHash)],
+);

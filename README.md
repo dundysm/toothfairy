@@ -107,6 +107,19 @@ Colours are the `--brand-*` and `--nav-*` tokens in `src/app/globals.css`.
   today's completed procedures; drafts, sign to lock (signer and a SHA-256 of
   the text are stored), corrections only as signed addenda; dentists manage
   templates.
+- **Online booking** — a public page per practice (`/book/<link>`, demo:
+  `/book/demo-family-dental`): new or current patient → visit type → open
+  times → details → booked (or a request held for staff approval), with a
+  text/email confirmation, an add-to-calendar file and a link to cancel. Times
+  come from office hours (lunch gaps, closed dates), each visit type's chairs
+  and providers, existing appointments in both the chair and the provider's
+  day, a lead time and a booking horizon; the time is re-checked at submit so
+  two people can't take it. Patients are matched to their chart by name and
+  birth date (phone/email break ties; it never guesses between two people);
+  anything doubtful is flagged for staff. Online bookings show on the schedule
+  (ONLINE / dashed REQUEST) with Approve / Decline and what the patient typed;
+  a list under Schedule → online bookings. Rate-limited, with a bot honeypot.
+  Settings, hours and visit types live under Practice settings.
 - **Recall & reminders** — recall types (cleaning every 6 months, perio
   maintenance every 3, bitewings, FMX/pano) keyed to procedure codes: completing
   one puts the patient on that recall and restarts the clock; perio maintenance

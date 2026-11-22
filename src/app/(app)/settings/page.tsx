@@ -6,6 +6,8 @@ import { listProviders } from "@/server/queries";
 import { formatDate } from "@/lib/dates";
 import { BooksForm, PracticeForm, ProviderRow, StatementSettingsForm } from "./settings-forms";
 import { ImagingComputers } from "./imaging-computers";
+import { BookingSettings } from "./booking-settings";
+import { bookingSettings } from "@/server/booking";
 import { listBridgeDevices } from "@/server/imaging";
 import { publicBaseUrl } from "@/server/recall";
 
@@ -43,6 +45,7 @@ async function Settings() {
         </div>
       </section>
       <StatementSettingsForm message={p.statementMessage ?? ""} dueDays={p.statementDueDays} />
+      <BookingSettings {...(await bookingSettings(ctx))} origin={await publicBaseUrl()} />
       <ImagingComputers
         devices={(await listBridgeDevices(ctx)).map((d) => ({ ...d, createdAt: d.createdAt.toISOString(), lastSeenAt: d.lastSeenAt?.toISOString() ?? null, revokedAt: d.revokedAt?.toISOString() ?? null }))}
         origin={await publicBaseUrl()}

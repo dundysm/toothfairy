@@ -7,7 +7,7 @@ import { NextResponse, type NextRequest } from "next/server";
  */
 
 // /c/<token>: appointment confirm links in patient reminders. /api/reminders: cron (checks its own secret).
-const PUBLIC = ["/login", "/setup", "/c", "/api/reminders"];
+const PUBLIC = ["/login", "/setup", "/c", "/api/reminders", "/book"]; // /book: public online booking
 
 export function proxy(req: NextRequest) {
   const { pathname, search } = req.nextUrl;

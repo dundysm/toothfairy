@@ -8,6 +8,8 @@ import type { DayAppointment } from "@/server/queries";
 import { addDays, formatDate, minToLabel } from "@/lib/dates";
 import { APPT_STATUS, NEXT_STATUS } from "@/lib/status";
 import { BookDialog, type BookPatient } from "./book-dialog";
+import { decideOnlineBooking } from "@/app/booking-actions";
+import type { BookingSummary } from "@/server/booking";
 
 type Op = { id: number; name: string };
 export type Prov = { id: number; abbr: string; name: string; kind: string; color: string };
@@ -25,9 +27,11 @@ export function ScheduleBoard(props: {
   recallTypes: { id: number; name: string }[];
   reminders: Record<number, { channel: string; direction: string; purpose: string; status: string; at: string; transport: string | null }[]>;
   timezone: string;
+  online: Record<number, BookingSummary>;
+  toReview: number;
   bookFor: { patient: BookPatient; recallTypeId: number | null; recallName: string | null; minutes: number | null } | null;
 }) {
-  const { date, today, location, operatories, providers, appointments, canEdit, recallTypes, reminders, timezone, bookFor } = props;
+  const { date, today, location, operatories, providers, appointments, canEdit, recallTypes, reminders, timezone, bookFor, online, toReview } = props;
   const router = useRouter();
   const [pending, start] = useTransition();
   const [selectedId, setSelectedId] = useState<number | null>(null);
@@ -93,7 +97,10 @@ export function ScheduleBoard(props: {
           <button className="btn btn-sm" onClick={() => go(addDays(date, 1))} aria-label="Next day">→</button>
           <input type="date" className="input ml-1 w-36 py-1" value={date} onChange={(e) => e.target.value && go(e.target.value)} />
         </div>
-        <div className="ml-auto flex flex-wrap gap-1.5">
+        <div className="ml-auto flex flex-wrap items-center gap-1.5">
+          {toReview > 0 && (
+            <Link href="/schedule/online" className="chip bg-warn-soft text-warn hover:underline">{toReview} online booking{toReview === 1 ? "" : "s"} to review</Link>
+          )}
           {Object.entries(APPT_STATUS)
             .filter(([k]) => counts[k])
             .map(([k, v]) => (
@@ -168,13 +175,14 @@ export function ScheduleBoard(props: {
                         onClick={() => setSelectedId(a.id)}
                         className={`absolute right-1 left-1 flex flex-col justify-start overflow-hidden rounded-md border text-left shadow-sm transition ${st.bar} ${
                           selectedId === a.id ? "border-ink ring-2 ring-ink/20" : "border-line"
-                        } ${dim ? "opacity-60" : ""} ${dragId === a.id ? "opacity-40" : ""}`}
+                        } ${dim ? "opacity-60" : ""} ${dragId === a.id ? "opacity-40" : ""} ${a.pendingApproval ? "border-dashed border-warn" : ""}`}
                         style={{ top: top + 1, height, borderLeft: `4px solid ${a.providerColor}` }}
                       >
                         <div className="px-1.5 py-0.5 text-[11px] leading-tight">
                           <div className="flex items-center gap-1 font-semibold text-ink">
                             {a.medicalAlerts && <span className="text-danger" title={a.medicalAlerts}>⚕</span>}
                             <span className={`truncate ${a.status === "broken" ? "line-through" : ""}`}>{a.patientName}</span>
+                            {a.source === "online" && <span className={`ml-auto shrink-0 rounded px-1 text-[9px] font-semibold ${a.pendingApproval ? "bg-warn text-white" : "bg-accent-soft text-accent"}`} title={a.pendingApproval ? "Online request: waiting for approval" : "Booked online"}>{a.pendingApproval ? "REQUEST" : "ONLINE"}</span>}
                           </div>
                           {height > 30 && (
                             <div className="truncate text-muted">
@@ -240,6 +248,7 @@ export function ScheduleBoard(props: {
                 ))}
               </div>
             </div>
+            {online[selected.id] && <OnlinePanel b={online[selected.id]} pending={selected.pendingApproval} canEdit={canEdit} onError={setError} />}
             <div className="mt-4">
               <div className="label">Reminders</div>
               {(reminders[selected.id] ?? []).length ? (
@@ -248,7 +257,7 @@ export function ScheduleBoard(props: {
                     <li key={i} className="flex gap-1.5">
                       <span className="text-muted">{new Date(m.at).toLocaleString("en-US", { timeZone: timezone, month: "short", day: "numeric", hour: "numeric", minute: "2-digit" })}</span>
                       <span>
-                        {m.direction === "in" ? "Patient confirmed by link" : `${m.channel === "sms" ? "Text" : m.channel === "email" ? "Email" : m.channel} reminder`}
+                        {m.direction === "in" ? (m.purpose === "confirmation" ? "Patient replied by link" : "Patient confirmed by link") : `${m.channel === "sms" ? "Text" : m.channel === "email" ? "Email" : m.channel} ${m.purpose === "confirmation" ? "booking confirmation" : "reminder"}`}
                         {m.status === "failed" ? <span className="text-danger"> · failed</span> : m.transport === "dev-outbox" ? <span className="text-muted"> · dev outbox</span> : ""}
                       </span>
                     </li>
@@ -280,6 +289,49 @@ export function ScheduleBoard(props: {
           onClose={() => setBooking(null)}
           onBooked={bookFor ? endBooking : undefined}
         />
+      )}
+    </div>
+  );
+}
+
+const MATCH: Record<string, string> = {
+  existing: "Matched to their chart",
+  returning: "Said they're new, but matched an existing chart",
+  created: "New patient — chart created from what they typed",
+  unmatched: "Said they're a patient, but no chart matched — new chart created",
+  ambiguous: "More than one chart matched — new chart created, check for a duplicate",
+};
+
+function OnlinePanel({ b, pending, canEdit, onError }: { b: BookingSummary; pending: boolean; canEdit: boolean; onError: (e: string | null) => void }) {
+  const [busy, start] = useTransition();
+  const act = (decision: "approve" | "decline" | "reviewed") => {
+    const reason = decision === "decline" ? window.prompt("Decline this request? Optional note for the record:", "") : "";
+    if (reason === null) return;
+    start(async () => {
+      const r = await decideOnlineBooking(b.id, decision, reason ?? undefined);
+      onError(r.ok ? null : r.error);
+    });
+  };
+  return (
+    <div className={`mt-4 rounded-md border p-2.5 text-[12px] ${pending || b.needsReview ? "border-warn/40 bg-warn-soft/40" : "border-line"}`}>
+      <div className="flex items-center gap-1.5 font-semibold">
+        <span>{pending ? "Online request" : "Booked online"}</span>
+        <span className="font-normal text-muted">· {b.typeName}</span>
+      </div>
+      <div className="mt-1 text-muted">{MATCH[b.match] ?? b.match}</div>
+      <dl className="mt-1.5 grid grid-cols-[64px_1fr] gap-y-0.5">
+        <dt className="text-muted">Typed</dt>
+        <dd>{b.firstName} {b.lastName}, born {b.birthDate}</dd>
+        {(b.phone || b.email) && (<><dt className="text-muted">Contact</dt><dd>{[b.phone, b.email].filter(Boolean).join(" · ")}</dd></>)}
+        {b.insuranceCarrier && (<><dt className="text-muted">Insurance</dt><dd>{b.insuranceCarrier}{b.insuranceMemberId ? ` · ${b.insuranceMemberId}` : ""}</dd></>)}
+        {b.notes && (<><dt className="text-muted">Note</dt><dd>{b.notes}</dd></>)}
+      </dl>
+      {canEdit && (
+        <div className="mt-2 flex flex-wrap gap-1.5">
+          {pending && <button className="btn btn-primary btn-sm" disabled={busy} onClick={() => act("approve")}>Approve</button>}
+          {pending && <button className="btn btn-danger btn-sm" disabled={busy} onClick={() => act("decline")}>Decline</button>}
+          {!pending && b.needsReview && <button className="btn btn-sm" disabled={busy} onClick={() => act("reviewed")}>Checked — clear flag</button>}
+        </div>
       )}
     </div>
   );

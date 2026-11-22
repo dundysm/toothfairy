@@ -4,6 +4,7 @@ import { getContext } from "@/lib/session";
 import { isISODate } from "@/lib/dates";
 import { getAppointmentsForDay, getLocation, getPatient, listOperatories, listProviders } from "@/server/queries";
 import { listRecallTypes, reminderHistory } from "@/server/recall";
+import { bookingsForAppointments, bookingsToReview } from "@/server/booking";
 import { NoAccess } from "@/components/no-access";
 import { ScheduleBoard } from "./schedule-board";
 
@@ -28,6 +29,8 @@ async function ScheduleData({ searchParams }: { searchParams: PageProps<"/schedu
   const appts = await getAppointmentsForDay(ctx, date);
   const recallTypes = await listRecallTypes(ctx);
   const history = await reminderHistory(ctx, appts.map((a) => a.id));
+  const online = await bookingsForAppointments(ctx, appts.filter((a) => a.source === "online").map((a) => a.id));
+  const toReview = ctx.can("schedule.edit") ? await bookingsToReview(ctx) : 0;
   // booking from the recall list: /schedule?date=…&book=<patientId>&recall=<typeId>
   const bookId = Number(sp.book);
   const bookPatient = ctx.can("schedule.edit") && Number.isInteger(bookId) && bookId > 0 ? await getPatient(ctx, bookId) : null;
@@ -44,6 +47,8 @@ async function ScheduleData({ searchParams }: { searchParams: PageProps<"/schedu
       recallTypes={recallTypes.map((t) => ({ id: t.id, name: t.name }))}
       reminders={Object.fromEntries(history)}
       timezone={ctx.practice.timezone}
+      online={online}
+      toReview={toReview}
       bookFor={
         bookPatient
           ? {

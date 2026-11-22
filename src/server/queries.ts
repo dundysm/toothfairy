@@ -196,6 +196,8 @@ export function getAppointmentsForDay(ctx: Ctx, date: string) {
       status: s.appointments.status,
       reason: s.appointments.reason,
       note: s.appointments.note,
+      source: s.appointments.source,
+      pendingApproval: s.appointments.pendingApproval,
       patientId: s.patients.id,
       patientName: sql<string>`${s.patients.firstName} || ' ' || ${s.patients.lastName}`,
       chartNo: s.patients.chartNo,

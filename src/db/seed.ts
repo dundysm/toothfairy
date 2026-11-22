@@ -10,6 +10,7 @@ import { ensureRecallDefaults, syncRecalls } from "./recall-setup";
 import { storeImage } from "./image-store";
 import { demoFilm, demoPano } from "./demo-xray";
 import { MOUNT_TEMPLATES } from "../lib/mounts";
+import { ensureBookingDefaults } from "./booking";
 
 /*
  * Demo practice. Runs once, when the database has no practices.
@@ -400,6 +401,11 @@ export async function seedDemoExtras(db: AnyDb): Promise<void> {
   await seedClinical(db, P, todayISO(practice.timezone));
   await seedRecall(db, P, todayISO(practice.timezone));
   await seedImaging(db, P, todayISO(practice.timezone));
+  // online booking on, with the standard visit types (first time only)
+  if (!practice.bookingSlug) {
+    await ensureBookingDefaults(db, P);
+    await db.update(s.practices).set({ bookingEnabled: true, bookingMessage: "New patients welcome! Bring your insurance card and a photo ID to your first visit." }).where(eq(s.practices.id, P));
+  }
 
   // 0) billing office history: everything received before yesterday was deposited that day
   if (!practice.statementMessage) {

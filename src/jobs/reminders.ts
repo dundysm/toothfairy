@@ -101,6 +101,7 @@ export async function runReminders(db: AnyDb, practice: Practice, opts: { now?: 
           gte(s.appointments.date, today),
           lte(s.appointments.date, addDays(today, Math.ceil(maxLead / 24) + 1)),
           inArray(s.appointments.status, ["scheduled", "confirmed"]),
+          eq(s.appointments.pendingApproval, false), // online requests aren't confirmed by the practice yet
         ),
       );
     const sent = appts.length
