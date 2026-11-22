@@ -11,7 +11,7 @@ Full feature map and build order: [docs/SCOPE.md](docs/SCOPE.md).
 ```bash
 npm install
 npm run dev -- --port 3100
-npm test          # estimate engine, claim checker, 837D unit tests
+npm test          # unit tests + a fresh-install test (migrate, seed, money/clinical/recall invariants)
 ```
 
 Open http://localhost:3100. No database to install: dev uses PGlite (Postgres
@@ -38,7 +38,14 @@ goes to `/setup` to create the real owner, and the owner adds staff from the
 Staff screen with one-time passwords.
 
 Production: set `DATABASE_URL` to a real Postgres; the same migrations run on
-startup.
+startup. For reminders also set `TOOTHFAIRY_PUBLIC_URL` (base of the confirm
+links in messages) and `CRON_SECRET`, and call `POST /api/reminders/run` with
+`Authorization: Bearer $CRON_SECRET` every 15 minutes (Vercel Cron sends that
+header for you).
+
+Branding: the logo lives in `public/brand/` (source image, the sign-in emblem
+and the sidebar mark); `src/app/icon.png` / `apple-icon.png` are cut from it.
+Colours are the `--brand-*` and `--nav-*` tokens in `src/app/globals.css`.
 
 ## What works today
 
@@ -83,6 +90,22 @@ startup.
   today's completed procedures; drafts, sign to lock (signer and a SHA-256 of
   the text are stored), corrections only as signed addenda; dentists manage
   templates.
+- **Recall & reminders** — recall types (cleaning every 6 months, perio
+  maintenance every 3, bitewings, FMX/pano) keyed to procedure codes: completing
+  one puts the patient on that recall and restarts the clock; perio maintenance
+  takes them off cleaning recall. Due dates come from visit history, or a date
+  set by hand that holds until the next visit. Recall list (overdue / due soon,
+  booked or not, by type and provider) with call logging, texts/emails from
+  templates, batch sends and a printable call list; x-rays that are due ride
+  along on the cleaning row. "Book" opens the schedule with the patient and
+  recall pre-filled (and adds BWX when due). Automatic appointment reminders
+  (2 days and 2 hours before) with a confirm link the patient taps — it marks
+  the visit confirmed — and recall reminders (2 weeks before due, 1 month
+  overdue); editable templates with live preview and text-segment count; quiet
+  hours 9 PM–8 AM; texts only with recorded consent; full contact log per
+  patient and practice-wide. No SMS/email provider is connected yet: in
+  development messages land in a dev outbox shown on screen; in production
+  they fail loudly until a provider (with a BAA) is configured.
 - **Ledger** — family account; completing a procedure posts the charge;
   patient + insurance payments; credit/debit adjustments; append-only with
   reversals (reversing a procedure charge puts it back on the treatment plan);

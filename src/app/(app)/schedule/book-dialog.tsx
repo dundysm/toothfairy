@@ -2,10 +2,20 @@
 
 import { useEffect, useRef, useState, useTransition } from "react";
 import { bookAppointment, findPatients } from "@/app/actions";
+import { recallOptionsFor, type RecallOption } from "@/app/recall-actions";
 import { formatDate, minToLabel } from "@/lib/dates";
 import type { Prov } from "./schedule-board";
 
 type Hit = Awaited<ReturnType<typeof findPatients>>[number];
+export type BookPatient = Pick<Hit, "id" | "chartNo" | "firstName" | "lastName" | "birthDate" | "phone">;
+
+/** Main recall's reason, plus any ride-along recalls (x-rays) that will be due by the visit. */
+function reasonFor(opts: RecallOption[], typeId: number | null, date: string) {
+  const main = opts.find((o) => o.typeId === typeId);
+  if (!main) return null;
+  const extras = opts.filter((o) => o.typeId !== typeId && !o.remind && o.due <= date && !o.booked && o.reason).map((o) => o.reason!);
+  return [main.reason ?? main.name, ...extras].join(", ");
+}
 
 export function BookDialog(props: {
   date: string;
@@ -15,19 +25,24 @@ export function BookDialog(props: {
   opensMin: number;
   closesMin: number;
   providers: Prov[];
+  recallTypes: { id: number; name: string }[];
+  preset?: { patient: BookPatient; recallTypeId: number | null } | null;
   onClose: () => void;
+  onBooked?: () => void;
 }) {
-  const { date, operatory, slotMin, opensMin, closesMin, providers, onClose } = props;
+  const { date, operatory, slotMin, opensMin, closesMin, providers, recallTypes, preset, onClose } = props;
   const isHyg = /hyg/i.test(operatory.name);
   const defaultProv = providers.find((p) => p.kind === (isHyg ? "hygienist" : "dentist")) ?? providers[0];
 
   const [q, setQ] = useState("");
   const [hits, setHits] = useState<Hit[]>([]);
-  const [patient, setPatient] = useState<Hit | null>(null);
+  const [patient, setPatient] = useState<BookPatient | null>(preset?.patient ?? null);
   const [providerId, setProviderId] = useState(defaultProv?.id ?? 0);
   const [startMin, setStartMin] = useState(props.startMin);
   const [durationMin, setDurationMin] = useState(isHyg ? 60 : 30);
-  const [reason, setReason] = useState(isHyg ? "Recall: exam, prophy, BWX" : "");
+  const [reason, setReason] = useState(isHyg && !preset ? "Recall: exam, prophy, BWX" : "");
+  const [recallTypeId, setRecallTypeId] = useState<number | null>(preset?.recallTypeId ?? null);
+  const [options, setOptions] = useState<RecallOption[]>([]);
   const [error, setError] = useState<string | null>(null);
   const [pending, start] = useTransition();
   const inputRef = useRef<HTMLInputElement>(null);
@@ -52,19 +67,52 @@ export function BookDialog(props: {
     };
   }, [q, patient]);
 
+  // once a patient is chosen: load their recalls; pre-select the one being booked (or, in a hygiene chair, the most due)
+  useEffect(() => {
+    if (!patient) return;
+    let live = true;
+    recallOptionsFor(patient.id).then((opts) => {
+      if (!live) return;
+      setOptions(opts);
+      const pick = preset?.recallTypeId ?? (isHyg ? (opts.find((o) => o.remind && !o.booked)?.typeId ?? null) : null);
+      setRecallTypeId(pick);
+      const main = opts.find((o) => o.typeId === pick);
+      if (main) {
+        setDurationMin(main.minutes);
+        setReason(reasonFor(opts, pick, date) ?? "");
+      }
+    });
+    return () => {
+      live = false;
+    };
+  }, [patient, preset?.recallTypeId, isHyg, date]);
+
+  function chooseRecall(v: number | null) {
+    setRecallTypeId(v);
+    const main = options.find((o) => o.typeId === v);
+    if (main) {
+      setDurationMin(main.minutes);
+      setReason(reasonFor(options, v, date) ?? reason);
+    }
+  }
+
   const times: number[] = [];
   for (let m = opensMin; m < closesMin; m += slotMin) times.push(m);
+  const lengths = [...new Set([10, 20, 30, 40, 50, 60, 90, 120, 150, 180, durationMin])].sort((a, b) => a - b);
 
   function submit(e: React.FormEvent) {
     e.preventDefault();
     if (!patient) return setError("Pick a patient");
     start(async () => {
-      const r = await bookAppointment({ patientId: patient.id, operatoryId: operatory.id, providerId, date, startMin, durationMin, reason });
-      if (r.ok) onClose();
-      else setError(r.error);
+      const r = await bookAppointment({ patientId: patient.id, operatoryId: operatory.id, providerId, date, startMin, durationMin, reason, recallTypeId });
+      if (r.ok) {
+        props.onBooked?.();
+        onClose();
+      } else setError(r.error);
     });
   }
 
+  const chosen = options.find((o) => o.typeId === recallTypeId);
   return (
     <div className="fixed inset-0 z-50 flex items-start justify-center bg-black/30 pt-24" onMouseDown={onClose}>
       <form onSubmit={submit} onMouseDown={(e) => e.stopPropagation()} className="card w-[460px] p-5 shadow-xl">
@@ -79,7 +127,7 @@ export function BookDialog(props: {
                 <div className="font-medium">{patient.lastName}, {patient.firstName}</div>
                 <div className="text-xs text-muted">#{patient.chartNo} · {patient.birthDate ? formatDate(patient.birthDate) : "no DOB"} · {patient.phone ?? ""}</div>
               </div>
-              <button type="button" className="text-xs text-accent underline" onClick={() => { setPatient(null); setQ(""); setHits([]); }}>change</button>
+              <button type="button" className="text-xs text-accent underline" onClick={() => { setPatient(null); setQ(""); setHits([]); setOptions([]); setRecallTypeId(null); }}>change</button>
             </div>
           ) : (
             <div className="relative">
@@ -110,7 +158,7 @@ export function BookDialog(props: {
           <div>
             <label className="label" htmlFor="du">Length</label>
             <select id="du" className="input" value={durationMin} onChange={(e) => setDurationMin(Number(e.target.value))}>
-              {[10, 20, 30, 40, 50, 60, 90, 120, 150, 180].map((m) => <option key={m} value={m}>{m} min</option>)}
+              {lengths.map((m) => <option key={m} value={m}>{m} min</option>)}
             </select>
           </div>
           <div>
@@ -121,10 +169,23 @@ export function BookDialog(props: {
           </div>
         </div>
 
-        <div className="mt-3">
-          <label className="label" htmlFor="re">Reason</label>
-          <input id="re" className="input" value={reason} onChange={(e) => setReason(e.target.value)} placeholder="e.g. Crown prep #30" />
+        <div className="mt-3 grid grid-cols-[1fr_1.4fr] gap-3">
+          <div>
+            <label className="label" htmlFor="rc">For recall</label>
+            <select id="rc" className="input" value={recallTypeId ?? ""} onChange={(e) => chooseRecall(e.target.value ? Number(e.target.value) : null)}>
+              <option value="">Not a recall visit</option>
+              {recallTypes.map((t) => {
+                const o = options.find((x) => x.typeId === t.id);
+                return <option key={t.id} value={t.id}>{t.name}{o ? ` · due ${formatDate(o.due, { year: undefined })}` : ""}</option>;
+              })}
+            </select>
+          </div>
+          <div>
+            <label className="label" htmlFor="re">Reason</label>
+            <input id="re" className="input" value={reason} onChange={(e) => setReason(e.target.value)} placeholder="e.g. Crown prep #30" />
+          </div>
         </div>
+        {chosen?.booked && <p className="mt-2 text-[12px] text-warn">{chosen.name} is already booked for this patient.</p>}
 
         {error && <p className="mt-3 text-[13px] text-danger">{error}</p>}
 

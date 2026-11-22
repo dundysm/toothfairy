@@ -47,6 +47,8 @@ export const practices = pgTable("practices", {
   closedThrough: date("closed_through"), // end-of-day close: nothing may be posted on or before this date
   statementMessage: text("statement_message"), // default message printed on patient statements
   statementDueDays: integer("statement_due_days").notNull().default(21),
+  // reminders
+  remindersRunAt: timestamp("reminders_run_at", { withTimezone: true }), // last automatic/manual reminder run
   createdAt: createdAt(),
 });
 
@@ -215,6 +217,10 @@ export const patients = pgTable(
     medicalAlerts: text("medical_alerts"), // shown in red everywhere
     allergies: text("allergies"),
     notes: text("notes"),
+    // how the patient wants to hear from us. Texts need consent (TCPA); email is allowed unless they opt out.
+    contactPref: text("contact_pref", { enum: ["text", "email", "phone"] }),
+    textOk: boolean("text_ok").notNull().default(false),
+    emailOk: boolean("email_ok").notNull().default(true),
     createdAt: createdAt(),
   },
   (t) => [
@@ -250,9 +256,10 @@ export const appointments = pgTable(
     status: appointmentStatus("status").notNull().default("scheduled"),
     reason: text("reason"),
     note: text("note"),
+    recallTypeId: integer("recall_type_id").references((): AnyPgColumn => recallTypes.id), // booked for this recall
     createdAt: createdAt(),
   },
-  (t) => [index("appointments_day").on(t.practiceId, t.date)],
+  (t) => [index("appointments_day").on(t.practiceId, t.date), index("appointments_patient").on(t.patientId)],
 );
 
 // ---------------------------------------------------------------- chart
@@ -608,4 +615,110 @@ export const noteTemplates = pgTable("note_templates", {
   createdBy: integer("created_by").references(() => users.id),
   createdAt: createdAt(),
   updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow(),
+});
+
+// ---------------------------------------------------------------- recall (continuing care) + patient communication
+
+/**
+ * A kind of recall: "Prophy every 6 months". Completing any of `codes` resets
+ * the clock for a patient; the due date is the last one + intervalMonths
+ * (see src/lib/recall.ts). Codes are CDT strings so the type survives fee and
+ * code-library changes.
+ */
+export const recallTypes = pgTable("recall_types", {
+  id: serial("id").primaryKey(),
+  practiceId: integer("practice_id").notNull().references(() => practices.id),
+  name: text("name").notNull(),
+  intervalMonths: integer("interval_months").notNull(),
+  codes: jsonb("codes").$type<string[]>().notNull().default([]),
+  minutes: integer("minutes").notNull().default(60), // default appointment length
+  reason: text("reason"), // default appointment reason when booked from the recall list
+  autoAssign: boolean("auto_assign").notNull().default(true), // completing a code assigns the type
+  remind: boolean("remind").notNull().default(true), // send recall reminders for it (x-ray types usually ride along with the cleaning)
+  replacesTypeId: integer("replaces_type_id").references((): AnyPgColumn => recallTypes.id), // e.g. perio maintenance ends prophy recall
+  sort: integer("sort").notNull().default(0),
+  active: boolean("active").notNull().default(true),
+});
+
+/** A patient on a recall. The due date isn't stored: it follows from their completed work, unless staff set one by hand. */
+export const patientRecalls = pgTable(
+  "patient_recalls",
+  {
+    id: serial("id").primaryKey(),
+    practiceId: integer("practice_id").notNull().references(() => practices.id),
+    patientId: integer("patient_id").notNull().references(() => patients.id),
+    recallTypeId: integer("recall_type_id").notNull().references(() => recallTypes.id),
+    active: boolean("active").notNull().default(true),
+    inactiveReason: text("inactive_reason"),
+    // a hand-set due date; it holds until the next qualifying procedure is completed after overrideSetOn
+    dueOverride: date("due_override"),
+    overrideSetOn: date("override_set_on"),
+    note: text("note"),
+    assignedOn: date("assigned_on").notNull(),
+    createdAt: createdAt(),
+  },
+  (t) => [uniqueIndex("patient_recalls_unique").on(t.patientId, t.recallTypeId), index("patient_recalls_practice").on(t.practiceId)],
+);
+
+export const commChannel = pgEnum("comm_channel", ["sms", "email", "phone", "letter", "in_person"]);
+export const commPurpose = pgEnum("comm_purpose", ["appointment_reminder", "recall_reminder", "confirmation", "manual"]);
+export const commStatus = pgEnum("comm_status", ["queued", "sent", "failed", "logged"]);
+
+/**
+ * Every contact with a patient: automatic reminders, messages staff send, and
+ * calls they log. Reminder messages carry a one-time confirm link; only the
+ * SHA-256 of its token is stored.
+ */
+export const communications = pgTable(
+  "communications",
+  {
+    id: serial("id").primaryKey(),
+    practiceId: integer("practice_id").notNull().references(() => practices.id),
+    patientId: integer("patient_id").notNull().references(() => patients.id),
+    channel: commChannel("channel").notNull(),
+    direction: text("direction", { enum: ["out", "in"] }).notNull().default("out"),
+    purpose: commPurpose("purpose").notNull(),
+    status: commStatus("status").notNull(),
+    outcome: text("outcome"), // phone calls: reached, left_message, no_answer, wrong_number, scheduled, declined
+    appointmentId: integer("appointment_id").references(() => appointments.id),
+    recallTypeId: integer("recall_type_id").references(() => recallTypes.id),
+    recallDue: date("recall_due"), // the due date a recall reminder was about (one reminder per rule per due date)
+    ruleId: integer("rule_id").references((): AnyPgColumn => reminderRules.id),
+    toAddress: text("to_address"),
+    subject: text("subject"),
+    body: text("body"),
+    transport: text("transport"), // which sender handled it, e.g. "dev-outbox"
+    error: text("error"),
+    tokenHash: text("token_hash"),
+    respondedAt: timestamp("responded_at", { withTimezone: true }),
+    createdBy: integer("created_by").references(() => users.id),
+    createdAt: createdAt(),
+    sentAt: timestamp("sent_at", { withTimezone: true }),
+  },
+  (t) => [
+    index("communications_patient").on(t.patientId),
+    index("communications_appt").on(t.appointmentId),
+    index("communications_practice_at").on(t.practiceId, t.createdAt),
+    uniqueIndex("communications_token").on(t.tokenHash),
+  ],
+);
+
+/**
+ * Automatic reminders. Appointment rules fire leadHours before the visit;
+ * recall rules fire leadDays before the due date (negative = after, for
+ * overdue notices).
+ */
+export const reminderRules = pgTable("reminder_rules", {
+  id: serial("id").primaryKey(),
+  practiceId: integer("practice_id").notNull().references(() => practices.id),
+  kind: text("kind", { enum: ["appointment", "recall"] }).notNull(),
+  name: text("name").notNull(),
+  leadHours: integer("lead_hours"),
+  leadDays: integer("lead_days"),
+  channel: text("channel", { enum: ["preferred", "sms", "email"] }).notNull().default("preferred"),
+  smsBody: text("sms_body").notNull(),
+  emailSubject: text("email_subject").notNull(),
+  emailBody: text("email_body").notNull(),
+  active: boolean("active").notNull().default(true),
+  sort: integer("sort").notNull().default(0),
 });

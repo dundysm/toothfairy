@@ -6,7 +6,8 @@ import { NextResponse, type NextRequest } from "next/server";
  * in getContext() on every page render and server action.
  */
 
-const PUBLIC = ["/login", "/setup"];
+// /c/<token>: appointment confirm links in patient reminders. /api/reminders: cron (checks its own secret).
+const PUBLIC = ["/login", "/setup", "/c", "/api/reminders"];
 
 export function proxy(req: NextRequest) {
   const { pathname, search } = req.nextUrl;

@@ -29,6 +29,10 @@ import { listNotes, listPerioExams, listTemplates, proceduresOn } from "@/server
 import { PerioTab } from "./perio-tab";
 import { NotesTab } from "./notes-tab";
 import { getCoverage, getCoverageInputs, getPlans, listFeeSchedules, listInsurancePlans } from "@/server/plans";
+import { listRecallTypes, listReminderRules, patientCommunications, patientRecalls } from "@/server/recall";
+import { isDevOutbox } from "@/jobs/transport";
+import { daysUntil } from "@/lib/recall";
+import { RecallPanel } from "./recall-panel";
 
 const TABS = [
   { key: "chart", label: "Chart" },
@@ -37,7 +41,7 @@ const TABS = [
   { key: "plans", label: "Treatment plans" },
   { key: "ledger", label: "Ledger" },
   { key: "claims", label: "Claims" },
-  { key: "appointments", label: "Appointments" },
+  { key: "appointments", label: "Appointments & recall" },
   { key: "family", label: "Family & insurance" },
   { key: "info", label: "Patient info" },
 ] as const;
@@ -70,6 +74,8 @@ async function PatientView({ params, searchParams }: Pick<Props, "params" | "sea
   const insurance = await getCoverage(ctx, patient.id);
   const age = ageFrom(patient.birthDate, ctx.today);
   const provider = providers.find((p) => p.id === patient.primaryProviderId);
+  const recalls = await patientRecalls(ctx, patient.id);
+  const nextRecall = recalls.filter((r) => r.active && r.remind).sort((a, b) => a.due.localeCompare(b.due))[0];
   // HIPAA access log: who opened which record, and which part
   await audit(ctx, "view", "patient", patient.id, { tab });
   const canEditPatients = ctx.can("patients.edit");
@@ -94,6 +100,17 @@ async function PatientView({ params, searchParams }: Pick<Props, "params" | "sea
             <dd>{provider ? `${provider.firstName} ${provider.lastName}` : "—"}</dd>
             <dt className="text-muted">Guarantor</dt>
             <dd>{guarantor.id === patient.id ? "Self" : <Link className="hover:underline" href={`/patients/${guarantor.id}`}>{guarantor.firstName} {guarantor.lastName}</Link>}</dd>
+            <dt className="text-muted">Recall</dt>
+            <dd>
+              {nextRecall ? (
+                <Link href={`/patients/${patient.id}?tab=appointments`} className={`hover:underline ${daysUntil(ctx.today, nextRecall.due) < 0 ? "font-medium text-danger" : ""}`}>
+                  {nextRecall.typeName} {daysUntil(ctx.today, nextRecall.due) < 0 ? "overdue since" : "due"} {formatDate(nextRecall.due)}
+                  {nextRecall.bookedDate ? " · booked" : ""}
+                </Link>
+              ) : (
+                "—"
+              )}
+            </dd>
           </dl>
           <dl className="grid grid-cols-[auto_auto] gap-x-3 gap-y-0.5 text-[13px]">
             <dt className="text-muted">Insurance</dt>
@@ -102,7 +119,7 @@ async function PatientView({ params, searchParams }: Pick<Props, "params" | "sea
             <dd className={`font-semibold ${ledger.aging.balance > 0 ? "text-ink" : "text-accent"}`}>{money(ledger.aging.balance)}</dd>
           </dl>
           <div className="ml-auto flex gap-2">
-            {ctx.can("schedule.edit") && <Link className="btn btn-sm" href={`/schedule`}>Book</Link>}
+            {ctx.can("schedule.edit") && <Link className="btn btn-sm" href={`/schedule?book=${patient.id}${nextRecall && !nextRecall.bookedId ? `&recall=${nextRecall.recallTypeId}` : ""}`}>Book</Link>}
             {canEditPatients && <Link className="btn btn-sm" href={`/patients/new?guarantor=${guarantorId}`}>+ Family member</Link>}
           </div>
         </div>
@@ -244,7 +261,24 @@ async function PatientView({ params, searchParams }: Pick<Props, "params" | "sea
           />
         )}
 
-        {tab === "appointments" && <AppointmentsTab ctx={ctx} patientId={patient.id} />}
+        {tab === "appointments" && (
+          <div className="flex flex-col gap-4">
+            <RecallPanel
+              key={patient.id}
+              patient={{ id: patient.id, name: `${patient.firstName} ${patient.lastName}`, firstName: patient.preferredName ?? patient.firstName, phone: patient.phone ?? guarantor.phone, email: patient.email ?? guarantor.email, textOk: patient.textOk, emailOk: patient.emailOk }}
+              recalls={recalls}
+              types={(await listRecallTypes(ctx)).map((t) => ({ id: t.id, name: t.name }))}
+              comms={(await patientCommunications(ctx, patient.id)).map((c) => ({ ...c, createdAt: c.createdAt.toISOString(), respondedAt: c.respondedAt?.toISOString() ?? null }))}
+              templates={(await listReminderRules(ctx)).filter((r) => r.kind === "recall").map((r) => ({ id: r.id, name: r.name, smsBody: r.smsBody, emailSubject: r.emailSubject, emailBody: r.emailBody, leadDays: r.leadDays }))}
+              practice={{ name: ctx.practice.name, phone: ctx.practice.phone ?? "the office", timezone: ctx.practice.timezone }}
+              today={ctx.today}
+              devOutbox={isDevOutbox()}
+              canEdit={ctx.can("patients.edit")}
+              canContact={ctx.can("schedule.edit")}
+            />
+            <AppointmentsTab ctx={ctx} patientId={patient.id} />
+          </div>
+        )}
 
         {tab === "family" && (
           <div className="grid grid-cols-1 gap-4 xl:grid-cols-[2fr_3fr]">

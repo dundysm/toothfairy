@@ -7,7 +7,7 @@ import { moveAppointment, setAppointmentStatus } from "@/app/actions";
 import type { DayAppointment } from "@/server/queries";
 import { addDays, formatDate, minToLabel } from "@/lib/dates";
 import { APPT_STATUS, NEXT_STATUS } from "@/lib/status";
-import { BookDialog } from "./book-dialog";
+import { BookDialog, type BookPatient } from "./book-dialog";
 
 type Op = { id: number; name: string };
 export type Prov = { id: number; abbr: string; name: string; kind: string; color: string };
@@ -22,8 +22,12 @@ export function ScheduleBoard(props: {
   providers: Prov[];
   appointments: DayAppointment[];
   canEdit: boolean;
+  recallTypes: { id: number; name: string }[];
+  reminders: Record<number, { channel: string; direction: string; purpose: string; status: string; at: string; transport: string | null }[]>;
+  timezone: string;
+  bookFor: { patient: BookPatient; recallTypeId: number | null; recallName: string | null; minutes: number | null } | null;
 }) {
-  const { date, today, location, operatories, providers, appointments, canEdit } = props;
+  const { date, today, location, operatories, providers, appointments, canEdit, recallTypes, reminders, timezone, bookFor } = props;
   const router = useRouter();
   const [pending, start] = useTransition();
   const [selectedId, setSelectedId] = useState<number | null>(null);
@@ -51,7 +55,10 @@ export function ScheduleBoard(props: {
     return c;
   }, [appointments]);
 
-  const go = (d: string) => router.push(`/schedule?date=${d}`);
+  // keep the "booking for" banner while paging through days
+  const bookQs = bookFor ? `&book=${bookFor.patient.id}${bookFor.recallTypeId ? `&recall=${bookFor.recallTypeId}` : ""}` : "";
+  const go = (d: string) => router.push(`/schedule?date=${d}${bookQs}`);
+  const endBooking = () => router.replace(`/schedule?date=${date}`);
 
   function onDrop(operatoryId: number, startMin: number) {
     if (dragId == null) return;
@@ -94,6 +101,16 @@ export function ScheduleBoard(props: {
             ))}
         </div>
       </header>
+
+      {bookFor && (
+        <div className="mx-5 mt-3 flex flex-wrap items-center gap-2 rounded-md border border-accent/30 bg-accent-soft px-3 py-2 text-[13px] text-accent">
+          <span>
+            Booking <strong>{bookFor.patient.firstName} {bookFor.patient.lastName}</strong>
+            {bookFor.recallName ? <> for <strong>{bookFor.recallName}</strong>{bookFor.minutes ? ` (${bookFor.minutes} min)` : ""}</> : null}. Click an open slot{bookFor.recallName ? " in a hygiene chair" : ""}; use ← → to look at other days.
+          </span>
+          <button className="ml-auto underline" onClick={endBooking}>Stop booking</button>
+        </div>
+      )}
 
       {error && (
         <div className="mx-5 mt-3 rounded-md border border-danger/30 bg-danger-soft px-3 py-2 text-[13px] text-danger">
@@ -223,6 +240,24 @@ export function ScheduleBoard(props: {
                 ))}
               </div>
             </div>
+            <div className="mt-4">
+              <div className="label">Reminders</div>
+              {(reminders[selected.id] ?? []).length ? (
+                <ul className="space-y-1 text-[12px]">
+                  {reminders[selected.id].map((m, i) => (
+                    <li key={i} className="flex gap-1.5">
+                      <span className="text-muted">{new Date(m.at).toLocaleString("en-US", { timeZone: timezone, month: "short", day: "numeric", hour: "numeric", minute: "2-digit" })}</span>
+                      <span>
+                        {m.direction === "in" ? "Patient confirmed by link" : `${m.channel === "sms" ? "Text" : m.channel === "email" ? "Email" : m.channel} reminder`}
+                        {m.status === "failed" ? <span className="text-danger"> · failed</span> : m.transport === "dev-outbox" ? <span className="text-muted"> · dev outbox</span> : ""}
+                      </span>
+                    </li>
+                  ))}
+                </ul>
+              ) : (
+                <p className="text-[12px] text-muted">None sent yet.</p>
+              )}
+            </div>
             <div className="mt-5 flex gap-2">
               <Link className="btn btn-primary btn-sm" href={`/patients/${selected.patientId}?tab=chart`}>Open chart</Link>
               <Link className="btn btn-sm" href={`/patients/${selected.patientId}?tab=ledger`}>Ledger</Link>
@@ -240,7 +275,10 @@ export function ScheduleBoard(props: {
           opensMin={opensMin}
           closesMin={closesMin}
           providers={providers}
+          recallTypes={recallTypes}
+          preset={bookFor ? { patient: bookFor.patient, recallTypeId: bookFor.recallTypeId } : null}
           onClose={() => setBooking(null)}
+          onBooked={bookFor ? endBooking : undefined}
         />
       )}
     </div>

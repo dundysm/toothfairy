@@ -2,7 +2,8 @@ import { Suspense } from "react";
 import type { Metadata } from "next";
 import { getContext } from "@/lib/session";
 import { isISODate } from "@/lib/dates";
-import { getAppointmentsForDay, getLocation, listOperatories, listProviders } from "@/server/queries";
+import { getAppointmentsForDay, getLocation, getPatient, listOperatories, listProviders } from "@/server/queries";
+import { listRecallTypes, reminderHistory } from "@/server/recall";
 import { NoAccess } from "@/components/no-access";
 import { ScheduleBoard } from "./schedule-board";
 
@@ -25,6 +26,12 @@ async function ScheduleData({ searchParams }: { searchParams: PageProps<"/schedu
   const ops = await listOperatories(ctx);
   const providers = await listProviders(ctx);
   const appts = await getAppointmentsForDay(ctx, date);
+  const recallTypes = await listRecallTypes(ctx);
+  const history = await reminderHistory(ctx, appts.map((a) => a.id));
+  // booking from the recall list: /schedule?date=…&book=<patientId>&recall=<typeId>
+  const bookId = Number(sp.book);
+  const bookPatient = ctx.can("schedule.edit") && Number.isInteger(bookId) && bookId > 0 ? await getPatient(ctx, bookId) : null;
+  const bookRecall = recallTypes.find((t) => t.id === Number(sp.recall)) ?? null;
   return (
     <ScheduleBoard
       date={date}
@@ -34,6 +41,19 @@ async function ScheduleData({ searchParams }: { searchParams: PageProps<"/schedu
       providers={providers.map((p) => ({ id: p.id, abbr: p.abbr, name: `${p.firstName} ${p.lastName}`, kind: p.kind, color: p.color }))}
       appointments={appts}
       canEdit={ctx.can("schedule.edit")}
+      recallTypes={recallTypes.map((t) => ({ id: t.id, name: t.name }))}
+      reminders={Object.fromEntries(history)}
+      timezone={ctx.practice.timezone}
+      bookFor={
+        bookPatient
+          ? {
+              patient: { id: bookPatient.id, chartNo: bookPatient.chartNo, firstName: bookPatient.firstName, lastName: bookPatient.lastName, birthDate: bookPatient.birthDate, phone: bookPatient.phone },
+              recallTypeId: bookRecall?.id ?? null,
+              recallName: bookRecall?.name ?? null,
+              minutes: bookRecall?.minutes ?? null,
+            }
+          : null
+      }
     />
   );
 }

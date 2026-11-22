@@ -6,6 +6,9 @@ import { migrate } from "drizzle-orm/pglite/migrator";
 import { describe, expect, it } from "vitest";
 import * as schema from "./schema";
 import { seedDemoExtras, seedIfEmpty, seedUsersIfEmpty } from "./seed";
+import { loadRecallRows } from "./recall-setup";
+import { runReminders } from "../jobs/reminders";
+import { todayISO } from "../lib/dates";
 
 /*
  * A brand-new install: every migration from zero, then the demo seed, in an
@@ -56,5 +59,34 @@ describe("fresh install", () => {
     expect(exams.n).toBe(4);
     const badHash = await one<{ n: number }>(sql`select count(*)::int n from clinical_notes where status = 'signed' and content_hash <> encode(sha256(convert_to(body, 'UTF8')), 'hex')`);
     expect(badHash.n).toBe(0);
+
+    // recall: default types + rules, patients put on recall from their history, some overdue, visits linked
+    const [practiceRow] = await db.select().from(schema.practices).limit(1);
+    const today = todayISO(practiceRow.timezone);
+    expect((await one<{ n: number }>(sql`select count(*)::int n from recall_types`)).n).toBe(4);
+    expect((await one<{ n: number }>(sql`select count(*)::int n from reminder_rules`)).n).toBe(4);
+    const rows = await loadRecallRows(db, practiceRow.id, today);
+    expect(rows.length).toBeGreaterThan(20);
+    expect(rows.filter((r) => r.typeName === "Cleaning & exam" && r.due < today).length).toBeGreaterThan(2);
+    expect(rows.every((r) => r.dueSource === "history")).toBe(true);
+    expect((await one<{ n: number }>(sql`select count(*)::int n from appointments where recall_type_id is not null`)).n).toBeGreaterThan(0);
+
+    // reminders: a 10 AM run sends; running again sends nothing new; 3 AM is quiet hours
+    const tenAm = new Date(`${today}T15:00:00Z`); // 10 AM EST / 11 AM EDT
+    const first = await runReminders(db, practiceRow, { now: tenAm, baseUrl: "http://test.local" });
+    expect(first.quiet).toBe(false);
+    expect(first.sent).toBeGreaterThan(0);
+    expect(first.failed).toBe(0);
+    const again = await runReminders(db, practiceRow, { now: new Date(tenAm.getTime() + 15 * 60_000), baseUrl: "http://test.local" });
+    expect(again.sent).toBe(0);
+    const night = await runReminders(db, practiceRow, { now: new Date(`${today}T08:00:00Z`), baseUrl: "http://test.local" });
+    expect(night.quiet).toBe(true);
+    // every appointment reminder carries a confirm link token; texts only go to patients who agreed
+    const noToken = await one<{ n: number }>(sql`select count(*)::int n from communications where purpose = 'appointment_reminder' and token_hash is null`);
+    expect(noToken.n).toBe(0);
+    const badText = await one<{ n: number }>(sql`select count(*)::int n from communications c join patients p on p.id = c.patient_id where c.channel = 'sms' and c.direction = 'out' and c.status <> 'logged' and not p.text_ok`);
+    expect(badText.n).toBe(0);
+    const links = await one<{ n: number }>(sql`select count(*)::int n from communications where purpose = 'appointment_reminder' and body like '%http://test.local/c/%'`);
+    expect(links.n).toBeGreaterThan(0);
   }, 120_000);
 });

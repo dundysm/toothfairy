@@ -10,6 +10,7 @@ import { isISODate } from "@/lib/dates";
 import { isValidTooth, normalizeSurfaces, quadrantOf } from "@/lib/teeth";
 import { searchPatients } from "@/server/queries";
 import { estimateEntries } from "@/server/plans";
+import { syncRecalls } from "@/db/recall-setup";
 
 /*
  * Every action: resolve context (tenant + actor), validate input, verify the
@@ -73,6 +74,10 @@ const patientInput = z.object({
   medicalAlerts: optStr,
   allergies: optStr,
   notes: optStr,
+  // checkboxes: present = checked
+  contactPref: z.enum(["", "text", "email", "phone"]).default("").transform((v) => (v === "" ? null : v)),
+  textOk: z.literal("on").optional().transform((v) => v === "on"),
+  emailOk: z.literal("on").optional().transform((v) => v === "on"),
 });
 
 export async function createPatient(_prev: ActionResult | null, form: FormData): Promise<ActionResult> {
@@ -142,6 +147,7 @@ const apptInput = z.object({
   durationMin: z.coerce.number().int().min(5).max(8 * 60),
   reason: optStr,
   note: optStr,
+  recallTypeId: z.union([id, z.literal(""), z.null()]).optional().transform((v) => (v ? v : null)),
 });
 
 async function assertNoOverlap(ctx: Ctx, a: z.infer<typeof apptInput>, excludeId?: number) {
@@ -170,6 +176,10 @@ export async function bookAppointment(input: z.input<typeof apptInput>): Promise
     await ownPatient(ctx, a.patientId);
     await owns(ctx, s.operatories, a.operatoryId);
     await owns(ctx, s.providers, a.providerId);
+    if (a.recallTypeId) {
+      const [t] = await ctx.db.select({ id: s.recallTypes.id }).from(s.recallTypes).where(and(eq(s.recallTypes.practiceId, ctx.practiceId), eq(s.recallTypes.id, a.recallTypeId)));
+      if (!t) throw new Error("Recall type not found");
+    }
     await assertNoOverlap(ctx, a);
     const [row] = await ctx.db.insert(s.appointments).values({ ...a, practiceId: ctx.practiceId }).returning();
     await audit(ctx, "create", "appointment", row.id, { date: a.date, startMin: a.startMin });
@@ -362,6 +372,7 @@ export async function addChartEntry(input: z.input<typeof chartInput>): Promise<
       const snap = (await estimateEntries(ctx, patient.id, [entryId])).get(entryId);
       if (snap) await ctx.db.update(s.chartEntries).set({ insEstimateCents: snap.ins, dedAppliedCents: snap.ded }).where(eq(s.chartEntries.id, entryId));
     }
+    if (c.status === "completed") await syncRecalls(ctx.db, ctx.practiceId, [patient.id], ctx.today);
     await audit(ctx, "create", "chart_entry", entryId, { code: code.code, status: c.status, tooth, surfaces, area, treatmentPlanId });
     refresh();
     return { ok: true, id: entryId };
@@ -422,6 +433,7 @@ export async function completeChartEntries(entryIds: number[]): Promise<ActionRe
     });
     for (const r of rows) await audit(ctx, "complete", "chart_entry", r.entry.id, { code: r.code.code, insEstimateCents: snaps.get(r.entry.id)?.ins });
     await closeFinishedPlans(ctx, rows.map((r) => r.entry.treatmentPlanId).filter((x): x is number => x != null));
+    await syncRecalls(ctx.db, ctx.practiceId, [...new Set(rows.map((r) => r.patient.id))], ctx.today);
     refresh();
     return { ok: true };
   } catch (e) {

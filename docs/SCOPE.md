@@ -26,7 +26,7 @@ Status key: ✅ built · 🟡 partial · ⬜ not started
 ### 1.2 Family file (patients)
 | Feature | Status |
 |---|---|
-| Patient demographics, contact, preferred contact method | ✅ |
+| Patient demographics, contact, preferred contact method, text consent / email opt-out | ✅ |
 | Families / guarantors (one account pays for several patients) | ✅ |
 | Primary / secondary insurance per patient, subscriber relationship, benefits used | ✅ |
 | Medical history, allergies, medical alerts shown everywhere | 🟡 |
@@ -42,7 +42,7 @@ Status key: ✅ built · 🟡 partial · ⬜ not started
 | Week view, provider view, multi-location | ⬜ |
 | Find next available slot | ⬜ |
 | ASAP list / short-call list, unscheduled treatment list | ⬜ |
-| Recall (continuing care) — due dates, recall lists, auto-booking | ⬜ |
+| Recall (continuing care) — types, due dates from history, recall list, contact log, book from list | ✅ |
 | Production scheduled per day/provider | ⬜ |
 
 ### 1.4 Clinical chart
@@ -87,11 +87,11 @@ Status key: ✅ built · 🟡 partial · ⬜ not started
 ### 1.8 Patient engagement
 | Feature | Status |
 |---|---|
-| Appointment reminders + two-way texting, email | ⬜ |
+| Appointment + recall reminders (text/email, confirm link) ✅ · SMS/email provider hookup ⬜ · two-way texting ⬜ | 🟡 |
 | Online booking | ⬜ |
 | Digital intake forms / medical history, signed consents | ⬜ |
 | Patient portal (balance, pay, forms) | ⬜ |
-| Reviews / recall campaigns | ⬜ |
+| Recall campaigns (batch send from the recall list) ✅ · reviews ⬜ | 🟡 |
 
 ### 1.9 Reporting
 | Feature | Status |
@@ -139,7 +139,7 @@ Status key: ✅ built · 🟡 partial · ⬜ not started
 4. ~~Claims~~ (done: create, check, print, 837D, EOB posting, secondary, pre-auth; still to do: clearinghouse transmission, 835 ERA import, corrected claims, attachments).
 5. ~~Payments, statements, day sheet / end of day~~ (done: family split payments, receipts, voids, refunds, deposits, printed statement runs, day sheet with A/R proof, closing days; still to do: card processor, emailed/texted statements with pay links, payment plans, finance charges, collections).
 6. ~~Perio chart, clinical notes with templates~~ (done: keyboard perio entry along the probing path, attachment graph, exam-to-exam comparison, finalize, print; notes with prompt templates, sign-to-lock with content hash, signed addenda; still to do: documents/attachments, voice perio entry, auto-lock of unsigned notes, medical history forms).
-7. Recall system, reminders, two-way texting, online booking, intake forms.
+7. ~~Recall system, reminders~~ (done: recall types + list + contact log, booking from recall, automatic appointment/recall reminders with confirm links, templates, quiet hours, consent; still to do: connect a real SMS + email provider, two-way texting / inbound replies, online booking, intake forms, find-next-opening).
 8. Reports.
 9. Migration tools (Dentrix first) — required before any real practice moves.
 10. Imaging bridge, eligibility, ERA auto-posting.

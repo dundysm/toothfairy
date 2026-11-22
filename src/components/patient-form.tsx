@@ -20,6 +20,9 @@ type Patient = {
   medicalAlerts?: string | null;
   allergies?: string | null;
   notes?: string | null;
+  contactPref?: string | null;
+  textOk?: boolean;
+  emailOk?: boolean;
 };
 
 export function PatientForm(props: {
@@ -87,6 +90,23 @@ export function PatientForm(props: {
           {field("state", "State")}
           {field("zip", "ZIP")}
         </div>
+        <div>
+          <label className="label" htmlFor="contactPref">Prefers</label>
+          <select id="contactPref" name="contactPref" className="input" defaultValue={patient.contactPref ?? ""}>
+            <option value="">No preference</option>
+            <option value="text">Text</option>
+            <option value="email">Email</option>
+            <option value="phone">Phone call</option>
+          </select>
+        </div>
+        <label className="col-span-2 flex items-start gap-2 pt-5 text-[13px]">
+          <input type="checkbox" name="textOk" defaultChecked={patient.textOk ?? false} className="mt-0.5" />
+          <span>Agreed to appointment texts <span className="text-xs text-muted">(needed before we text them)</span></span>
+        </label>
+        <label className="flex items-start gap-2 pt-5 text-[13px]">
+          <input type="checkbox" name="emailOk" defaultChecked={patient.emailOk ?? true} className="mt-0.5" />
+          <span>Email OK</span>
+        </label>
       </fieldset>
 
       <fieldset className="mt-5 grid grid-cols-2 gap-3">

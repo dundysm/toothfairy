@@ -1,0 +1,37 @@
+import { timingSafeEqual } from "node:crypto";
+import { getDb, schema as s } from "@/db";
+import { runReminders } from "@/jobs/reminders";
+
+/*
+ * Cron entry point: run reminders for every practice. Call it every 15
+ * minutes with `Authorization: Bearer $CRON_SECRET` (Vercel Cron sends this
+ * header automatically when CRON_SECRET is set). Disabled until the secret is set.
+ */
+
+function authorized(req: Request) {
+  const secret = process.env.CRON_SECRET;
+  if (!secret) return false;
+  const got = Buffer.from(req.headers.get("authorization") ?? "");
+  const want = Buffer.from(`Bearer ${secret}`);
+  return got.length === want.length && timingSafeEqual(got, want);
+}
+
+async function handle(req: Request) {
+  if (!process.env.CRON_SECRET) return Response.json({ error: "Set CRON_SECRET to enable scheduled reminders" }, { status: 503 });
+  if (!authorized(req)) return Response.json({ error: "Unauthorized" }, { status: 401 });
+  const db = await getDb();
+  const practices = await db.select().from(s.practices);
+  const baseUrl = process.env.TOOTHFAIRY_PUBLIC_URL ?? new URL(req.url).origin;
+  const results = [];
+  for (const p of practices) {
+    try {
+      results.push({ practiceId: p.id, ...(await runReminders(db, p, { baseUrl })) });
+    } catch (e) {
+      results.push({ practiceId: p.id, error: e instanceof Error ? e.message : String(e) });
+    }
+  }
+  return Response.json({ results });
+}
+
+export const GET = handle;
+export const POST = handle;

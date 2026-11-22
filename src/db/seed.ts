@@ -1,4 +1,4 @@
-import { and, asc, count, eq, inArray, isNull, lt } from "drizzle-orm";
+import { and, asc, count, eq, inArray, isNull, lt, sql } from "drizzle-orm";
 import type { PgDatabase } from "drizzle-orm/pg-core";
 import * as s from "./schema";
 import { addDays, todayISO } from "../lib/dates";
@@ -6,6 +6,7 @@ import { hashPassword } from "../lib/password";
 import { npiFrom9 } from "../lib/claim-check";
 import { createHash } from "node:crypto";
 import { emptyChart, type PerioTeeth } from "../lib/perio";
+import { ensureRecallDefaults, syncRecalls } from "./recall-setup";
 
 /*
  * Demo practice. Runs once, when the database has no practices.
@@ -195,6 +196,7 @@ export async function seedIfEmpty(db: AnyDb): Promise<void> {
             primaryProviderId: f % 2 === 0 ? dds1.id : dds2.id,
             medicalAlerts: rand() < 0.15 ? pick(["Premedicate — joint replacement", "Blood thinners (warfarin)", "Latex allergy", "Hypertension"]) : null,
             allergies: rand() < 0.2 ? pick(["Penicillin", "Codeine", "Latex"]) : null,
+            ...demoContactPrefs(chart),
           })
           .returning();
         if (guarantorId === null) {
@@ -216,13 +218,18 @@ export async function seedIfEmpty(db: AnyDb): Promise<void> {
       }
     }
 
-    // --- history: completed work + payments in the last ~90 days, and some treatment plans
+    // --- history: hygiene visits (most current, some overdue for recall) + payments, and some treatment plans
+    const dueSoon = new Set<number>(); // overdue or due within ~2 weeks: kept off the demo schedule so the recall list has work
     for (const p of allPatients) {
-      const visits = 1 + Math.floor(rand() * 2);
-      for (let v = 0; v < visits; v++) {
-        const day = addDays(today, -Math.floor(10 + rand() * 80));
+      const child = Number(today.slice(0, 4)) - Number(p.birthDate!.slice(0, 4)) < 14;
+      const r0 = rand();
+      const lastAgo = r0 < 0.6 ? 20 + Math.floor(rand() * 150) : r0 < 0.85 ? 185 + Math.floor(rand() * 115) : 300 + Math.floor(rand() * 150);
+      const visitDays = [lastAgo, ...(rand() < 0.6 ? [lastAgo + 180 + Math.floor(rand() * 20)] : [])];
+      if (lastAgo > 165) dueSoon.add(p.id);
+      for (const [v, ago] of visitDays.entries()) {
+        const day = addDays(today, -ago);
         const prov = rand() < 0.5 ? hyg1 : hyg2;
-        const work = ["D0120", "D0274", "D1110"];
+        const work = child ? ["D0120", "D1120", "D1206"] : v === 0 || rand() < 0.3 ? ["D0120", "D0274", "D1110"] : ["D0120", "D1110"];
         for (const code of work) {
           const c = byCode.get(code)!;
           const fee = feeOf.get(code)!;
@@ -305,9 +312,10 @@ export async function seedIfEmpty(db: AnyDb): Promise<void> {
       const dow = new Date(date + "T12:00:00Z").getUTCDay();
       if (dow === 0 || dow === 6) continue;
       const used = new Set<number>();
+      const bookable = allPatients.filter((x) => !dueSoon.has(x.id));
       const book = async (op: typeof ops[number], provId: number, start: number, dur: number, reason: string) => {
-        let p = pick(allPatients);
-        for (let tries = 0; used.has(p.id) && tries < 10; tries++) p = pick(allPatients);
+        let p = pick(bookable);
+        for (let tries = 0; used.has(p.id) && tries < 10; tries++) p = pick(bookable);
         used.add(p.id);
         const status: (typeof s.appointmentStatus.enumValues)[number] =
           d < 0 ? (rand() < 0.9 ? "complete" : "broken") : d === 0 ? pick(["confirmed", "arrived", "scheduled", "seated"] as const) : rand() < 0.5 ? "confirmed" : "scheduled";
@@ -316,7 +324,7 @@ export async function seedIfEmpty(db: AnyDb): Promise<void> {
       for (const [i, op] of hygOps.entries()) {
         for (let t = 8 * 60; t < 17 * 60; t += 60) {
           if (t === 12 * 60) continue; // lunch
-          if (rand() < 0.8) await book(op, i === 0 ? hyg1.id : hyg2.id, t, 60, "Recall: exam, prophy, BWX");
+          if (rand() < 0.8) await book(op, i === 0 ? hyg1.id : hyg2.id, t, 60, "Recall: exam, prophy");
         }
       }
       for (const [i, op] of dentistOps.entries()) {
@@ -332,6 +340,16 @@ export async function seedIfEmpty(db: AnyDb): Promise<void> {
 
     await tx.insert(s.auditEvents).values({ practiceId: P, actor: "system", action: "seed", entity: "practice", entityId: P });
   });
+}
+
+/** Demo contact preferences, deterministic by chart number: most agreed to texts, some prefer email or a call. */
+function demoContactPrefs(chartNo: number) {
+  const k = chartNo % 10;
+  return {
+    textOk: k !== 3 && k !== 7,
+    contactPref: k === 4 ? ("email" as const) : k === 7 ? ("phone" as const) : null,
+    emailOk: k !== 9,
+  };
 }
 
 /*
@@ -377,6 +395,7 @@ export async function seedDemoExtras(db: AnyDb): Promise<void> {
   if (!practice) return;
   const P = practice.id;
   await seedClinical(db, P, todayISO(practice.timezone));
+  await seedRecall(db, P, todayISO(practice.timezone));
 
   // 0) billing office history: everything received before yesterday was deposited that day
   if (!practice.statementMessage) {
@@ -564,5 +583,54 @@ async function seedClinical(db: AnyDb, P: number, today: string) {
       signedName: hyg.name,
       contentHash: createHash("sha256").update(body, "utf8").digest("hex"),
     });
+  }
+}
+
+// ---------------------------------------------------------------- recall demo data
+
+async function seedRecall(db: AnyDb, P: number, today: string) {
+  await ensureRecallDefaults(db, P);
+  const [any] = await db.select({ id: s.patientRecalls.id }).from(s.patientRecalls).where(eq(s.patientRecalls.practiceId, P)).limit(1);
+  if (any) return;
+  const pts = await db.select().from(s.patients).where(eq(s.patients.practiceId, P)).orderBy(asc(s.patients.id));
+  // older demo databases predate contact preferences
+  if (!pts.some((p) => p.textOk)) {
+    for (const p of pts) await db.update(s.patients).set(demoContactPrefs(Number(p.chartNo))).where(eq(s.patients.id, p.id));
+  }
+  await syncRecalls(db, P, pts.map((p) => p.id), today);
+  // recall visits already on the books count as booked for the cleaning recall
+  const [cleaning] = await db.select().from(s.recallTypes).where(and(eq(s.recallTypes.practiceId, P), eq(s.recallTypes.name, "Cleaning & exam")));
+  if (cleaning) {
+    const hyg = await db
+      .select({ id: s.appointments.id, patientId: s.appointments.patientId, reason: s.appointments.reason })
+      .from(s.appointments)
+      .where(and(eq(s.appointments.practiceId, P), isNull(s.appointments.recallTypeId)));
+    const onCleaning = new Set((await db.select({ patientId: s.patientRecalls.patientId }).from(s.patientRecalls).where(and(eq(s.patientRecalls.recallTypeId, cleaning.id), eq(s.patientRecalls.active, true)))).map((r) => r.patientId));
+    const ids = hyg.filter((a) => a.reason?.startsWith("Recall") && onCleaning.has(a.patientId)).map((a) => a.id);
+    if (ids.length) await db.update(s.appointments).set({ recallTypeId: cleaning.id }).where(inArray(s.appointments.id, ids));
+  }
+  // a little contact history on the most overdue patients, so the recall list has something to show
+  const [front] = await db.select().from(s.users).where(and(eq(s.users.practiceId, P), eq(s.users.email, "frontdesk@demo.test")));
+  if (front && cleaning) {
+    const due = await db.execute(sql`
+      select pr.patient_id from patient_recalls pr
+      where pr.recall_type_id = ${cleaning.id} and pr.active
+        and (select max(ce.completed_on) from chart_entries ce join procedure_codes pc on pc.id = ce.procedure_code_id
+             where ce.patient_id = pr.patient_id and ce.status = 'completed' and pc.code in ('D1110','D1120')) < ${addDays(today, -300)}
+      order by pr.patient_id limit 3`);
+    for (const [i, r] of (due.rows as { patient_id: number }[]).entries()) {
+      await db.insert(s.communications).values({
+        practiceId: P,
+        patientId: r.patient_id,
+        channel: "phone",
+        purpose: "manual",
+        status: "logged",
+        outcome: i === 1 ? "no_answer" : "left_message",
+        recallTypeId: cleaning.id,
+        body: i === 0 ? "Asked them to call back to book their cleaning." : null,
+        createdBy: front.id,
+        createdAt: new Date(`${addDays(today, -12 + i * 3)}T15:30:00Z`),
+      });
+    }
   }
 }
