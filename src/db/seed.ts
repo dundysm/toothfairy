@@ -4,6 +4,8 @@ import * as s from "./schema";
 import { addDays, todayISO } from "../lib/dates";
 import { hashPassword } from "../lib/password";
 import { npiFrom9 } from "../lib/claim-check";
+import { createHash } from "node:crypto";
+import { emptyChart, type PerioTeeth } from "../lib/perio";
 
 /*
  * Demo practice. Runs once, when the database has no practices.
@@ -374,6 +376,7 @@ export async function seedDemoExtras(db: AnyDb): Promise<void> {
   const [practice] = await db.select().from(s.practices).orderBy(asc(s.practices.id)).limit(1);
   if (!practice) return;
   const P = practice.id;
+  await seedClinical(db, P, todayISO(practice.timezone));
 
   // 0) billing office history: everything received before yesterday was deposited that day
   if (!practice.statementMessage) {
@@ -442,6 +445,124 @@ export async function seedDemoExtras(db: AnyDb): Promise<void> {
       subscriberPatientId: p.guarantorId,
       subscriberMemberId: g.subscriberMemberId,
       relationship: age >= 18 ? "spouse" : "child",
+    });
+  }
+}
+
+// ---------------------------------------------------------------- clinical demo data
+
+export const DEMO_NOTE_TEMPLATES: { name: string; category: string; body: string }[] = [
+  {
+    name: "Composite restoration",
+    category: "Restorative",
+    body: "Reviewed medical history: {{Medical history: no changes | updated, see chart}}.\nAnesthetic: {{Anesthetic: Lidocaine 2% 1:100k epi | Articaine 4% 1:100k epi | Mepivacaine 3% plain | None}}, {{Carpules}} carpule(s), {{Injection: infiltration | IANB | PSA | palatal}}.\nIsolation: {{Isolation: rubber dam | Isolite | cotton rolls}}. Caries removed, {{Liner: no liner | Vitrebond liner | Dycal}}, etch/bond, composite shade {{Shade}}.\nProcedures: {{procedures}}.\nOcclusion checked and adjusted. Patient tolerated procedure {{Tolerance: well | with some discomfort}}.\nNext visit: {{Next visit}}",
+  },
+  {
+    name: "Adult prophy + periodic exam",
+    category: "Hygiene",
+    body: "Medical history reviewed, BP {{BP}}.\nProcedures: {{procedures}}.\nCalculus: {{Calculus: light | moderate | heavy}}. Bleeding: {{Bleeding: none | localized | generalized}}.\nOHI: {{OHI: brushing + flossing reviewed | Waterpik recommended | electric toothbrush recommended}}.\nDoctor exam findings: {{Findings}}.\nRecall: {{Recall: 6 months | 4 months | 3 months}}.",
+  },
+  {
+    name: "Scaling & root planing",
+    category: "Perio",
+    body: "Quadrant(s): {{Quadrants: UR | UL | LR | LL | UR + LR | UL + LL}}.\nAnesthetic: {{Anesthetic: Lidocaine 2% 1:100k epi | Articaine 4% 1:100k epi | topical only}}, {{Carpules}} carpule(s).\nSRP with ultrasonic and hand instruments. {{Irrigation: no irrigation | chlorhexidine irrigation | Arestin placed}}.\nPost-op instructions given. Re-evaluate in {{Re-eval: 4 weeks | 6 weeks}}.",
+  },
+  {
+    name: "Extraction",
+    category: "Surgery",
+    body: "Consent signed. Anesthetic: {{Anesthetic: Lidocaine 2% 1:100k epi | Articaine 4% 1:100k epi}}, {{Carpules}} carpule(s).\nProcedures: {{procedures}}.\nTechnique: {{Technique: simple elevation and forceps | sectioned | flap + bone removal}}. Hemostasis with {{Hemostasis: gauze pressure | Gelfoam + sutures | sutures}}.\nPost-op instructions given verbally and in writing. Rx: {{Rx: none | ibuprofen 600 mg | amoxicillin 500 mg}}.",
+  },
+  {
+    name: "Limited exam (emergency)",
+    category: "Exam",
+    body: "Chief complaint: {{Chief complaint}}.\nPain: {{Pain: 0-3 | 4-6 | 7-10}}/10, {{Duration}}.\nTests: cold {{Cold: normal | lingering | none}}, percussion {{Percussion: normal | tender}}, palpation {{Palpation: normal | tender}}.\nRadiographs: {{Radiographs}}.\nDiagnosis: {{Diagnosis}}.\nPlan: {{Plan}}.",
+  },
+];
+
+/** Deterministic demo perio data: a healthy mouth and one with active disease that worsens. */
+function demoPerio(kind: "healthy" | "disease", later: boolean): PerioTeeth {
+  // same base mouth for both exams; a separate sequence decides what got worse
+  let x = kind === "healthy" ? 7 : 11;
+  let y = 5;
+  const rnd = () => (x = (x * 9301 + 49297) % 233280) / 233280;
+  const worse = () => (y = (y * 9301 + 49297) % 233280) / 233280;
+  const chart = emptyChart(["1", "16", "17", "32"], kind === "disease" ? ["19"] : []);
+  for (const [tooth, t] of Object.entries(chart)) {
+    if (t.missing) continue;
+    const n = Number(tooth);
+    const molar = [2, 3, 14, 15, 18, 19, 30, 31].includes(n);
+    for (let i = 0; i < 6; i++) {
+      const interproximal = i !== 1 && i !== 4;
+      let pd = 1 + Math.round(rnd() * 2);
+      if (kind === "disease" && molar && interproximal) pd += 2 + Math.round(rnd() * 2);
+      const progressed = kind === "disease" && molar && interproximal && worse() < 0.45;
+      const base = pd; // random draws below depend only on the base mouth
+      if (later && progressed) pd += 2;
+      t.pd[i] = Math.min(pd, 9);
+      t.rec[i] = kind === "disease" && (molar || rnd() < 0.15) ? Math.round(rnd() * 2) : 0;
+      t.bop[i] = kind === "healthy" ? rnd() < 0.04 : base >= 4 || progressed || rnd() < 0.15;
+      t.plaque[i] = rnd() < (kind === "healthy" ? 0.08 : 0.35);
+      t.sup[i] = later && progressed && pd >= 6;
+    }
+    if (kind === "disease" && molar) {
+      const mobile = rnd() < 0.3 ? 1 : null; // always draw, so both exams stay in step
+      t.mobility = later && n === 30 ? 2 : mobile;
+      if (n === 30 || n === 3) t.furcation = { f: later ? 2 : 1 };
+    }
+  }
+  return chart;
+}
+
+async function seedClinical(db: AnyDb, P: number, today: string) {
+  const [tpl] = await db.select({ id: s.noteTemplates.id }).from(s.noteTemplates).where(eq(s.noteTemplates.practiceId, P)).limit(1);
+  if (!tpl) await db.insert(s.noteTemplates).values(DEMO_NOTE_TEMPLATES.map((t) => ({ practiceId: P, ...t })));
+
+  const [exam] = await db.select({ id: s.perioExams.id }).from(s.perioExams).where(eq(s.perioExams.practiceId, P)).limit(1);
+  if (exam) return;
+  const [hyg] = await db.select().from(s.users).where(and(eq(s.users.practiceId, P), eq(s.users.email, "hygienist@demo.test")));
+  if (!hyg) return;
+  const pats = await db.select().from(s.patients).where(eq(s.patients.practiceId, P)).orderBy(asc(s.patients.id)).limit(12);
+  const adults = pats.filter((p) => p.birthDate && p.birthDate < addDays(today, -365 * 25));
+  const cases: [(typeof pats)[number] | undefined, "healthy" | "disease"][] = [
+    [adults[0], "healthy"],
+    [adults[1], "disease"],
+  ];
+  const sixMonthsAgo = addDays(today, -182);
+  const lastWeek = addDays(today, -7);
+  for (const [p, kind] of cases) {
+    if (!p) continue;
+    for (const later of [false, true]) {
+      const date = later ? lastWeek : sixMonthsAgo;
+      await db.insert(s.perioExams).values({
+        practiceId: P,
+        patientId: p.id,
+        examDate: date,
+        providerId: hyg.providerId,
+        teeth: demoPerio(kind, later),
+        stage: kind === "healthy" ? "Health" : later ? "Stage III" : "Stage II",
+        grade: kind === "healthy" ? null : "Grade B",
+        notes: kind === "disease" ? (later ? "Molars worse than 6 months ago; #30 furcation II, mobility II. Discussed SRP." : "Localized pockets on molars.") : null,
+        finalizedAt: new Date(`${date}T17:00:00Z`),
+        finalizedBy: hyg.id,
+        createdBy: hyg.id,
+      });
+    }
+    const body =
+      kind === "healthy"
+        ? "Medical history reviewed, BP 118/76.\nProcedures: D1110 Prophylaxis, adult; D0120 Periodic exam.\nCalculus: light. Bleeding: none.\nOHI: brushing + flossing reviewed.\nDoctor exam findings: no new caries.\nRecall: 6 months."
+        : "Medical history reviewed, BP 132/84.\nFull-mouth perio charting completed; molars 5-7 mm with bleeding, #30 furcation II.\nDiscussed diagnosis (Stage III, Grade B) and recommended 4-quadrant SRP. Patient agrees; scheduling.\nOHI: Waterpik recommended.";
+    await db.insert(s.clinicalNotes).values({
+      practiceId: P,
+      patientId: p.id,
+      noteDate: lastWeek,
+      providerId: hyg.providerId,
+      body,
+      status: "signed",
+      authorId: hyg.id,
+      signedAt: new Date(`${lastWeek}T17:30:00Z`),
+      signedBy: hyg.id,
+      signedName: hyg.name,
+      contentHash: createHash("sha256").update(body, "utf8").digest("hex"),
     });
   }
 }

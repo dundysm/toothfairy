@@ -13,6 +13,7 @@ import {
   uniqueIndex,
   type AnyPgColumn,
 } from "drizzle-orm/pg-core";
+import type { PerioTeeth } from "../lib/perio";
 
 /*
  * Conventions
@@ -543,3 +544,68 @@ export const auditEvents = pgTable(
   },
   (t) => [index("audit_practice_at").on(t.practiceId, t.at)],
 );
+
+// ---------------------------------------------------------------- clinical: perio + notes
+
+/** One periodontal exam. Measurements live in `teeth` (see src/lib/perio.ts). Finalized exams are read-only. */
+export const perioExams = pgTable(
+  "perio_exams",
+  {
+    id: serial("id").primaryKey(),
+    practiceId: integer("practice_id").notNull().references(() => practices.id),
+    patientId: integer("patient_id").notNull().references(() => patients.id),
+    examDate: date("exam_date").notNull(),
+    providerId: integer("provider_id").references(() => providers.id),
+    teeth: jsonb("teeth").$type<PerioTeeth>().notNull(),
+    notes: text("notes"),
+    stage: text("stage"), // clinician's diagnosis, e.g. "Stage II" (2017 AAP/EFP)
+    grade: text("grade"), // e.g. "Grade B"
+    finalizedAt: timestamp("finalized_at", { withTimezone: true }),
+    finalizedBy: integer("finalized_by").references(() => users.id),
+    createdBy: integer("created_by").references(() => users.id),
+    createdAt: createdAt(),
+    updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => [index("perio_exams_patient").on(t.patientId)],
+);
+
+export const noteStatus = pgEnum("note_status", ["draft", "signed"]);
+
+/**
+ * Clinical (progress) notes. A signed note never changes: corrections are
+ * signed addenda (parent_id). content_hash is SHA-256 of the body at signing,
+ * so later tampering would be detectable.
+ */
+export const clinicalNotes = pgTable(
+  "clinical_notes",
+  {
+    id: serial("id").primaryKey(),
+    practiceId: integer("practice_id").notNull().references(() => practices.id),
+    patientId: integer("patient_id").notNull().references(() => patients.id),
+    parentId: integer("parent_id").references((): AnyPgColumn => clinicalNotes.id),
+    noteDate: date("note_date").notNull(),
+    providerId: integer("provider_id").references(() => providers.id),
+    body: text("body").notNull(),
+    status: noteStatus("status").notNull().default("draft"),
+    authorId: integer("author_id").notNull().references(() => users.id),
+    signedAt: timestamp("signed_at", { withTimezone: true }),
+    signedBy: integer("signed_by").references(() => users.id),
+    signedName: text("signed_name"),
+    contentHash: text("content_hash"),
+    createdAt: createdAt(),
+    updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => [index("clinical_notes_patient").on(t.patientId), index("clinical_notes_parent").on(t.parentId)],
+);
+
+export const noteTemplates = pgTable("note_templates", {
+  id: serial("id").primaryKey(),
+  practiceId: integer("practice_id").notNull().references(() => practices.id),
+  name: text("name").notNull(),
+  category: text("category"),
+  body: text("body").notNull(),
+  active: boolean("active").notNull().default(true),
+  createdBy: integer("created_by").references(() => users.id),
+  createdAt: createdAt(),
+  updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow(),
+});

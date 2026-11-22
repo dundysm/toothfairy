@@ -28,8 +28,8 @@ All share the password `demo-toothfairy-2026` (defined in `src/db/seed.ts`).
 | Email | Role |
 |---|---|
 | owner@demo.test | Owner / admin — everything, incl. staff + audit log |
-| dentist@demo.test | Dentist — clinical + reports |
-| hygienist@demo.test | Hygienist — clinical, view ledger |
+| dentist@demo.test | Dentist — clinical, signs notes, manages note templates, reports |
+| hygienist@demo.test | Hygienist — clinical incl. perio and signing notes, view ledger |
 | frontdesk@demo.test | Front desk — schedule, patients, post payments; chart view-only |
 | billing@demo.test | Billing — ledger incl. voids / refunds, deposits, statements, closing days, reports; chart view-only |
 
@@ -71,6 +71,18 @@ startup.
   pre-authorizations from a treatment plan; outstanding claims + insurance
   aging. Practice settings hold billing identity (NPI, EIN, address) and
   provider NPIs.
+- **Perio chart** — six sites per tooth: probing depth, recession (negative
+  for overgrowth), bleeding, suppuration, plaque, mobility, furcation, missing
+  and implant teeth. Type along the standard probing path (1→16 facial, 16→1
+  lingual, 17→32 lingual, 32→17 facial; missing teeth skipped), with B / S / P
+  for bleeding, suppuration and plaque; autosaves. Graph of gingival margin and
+  attachment level; summary (sites ≥4 / ≥6 mm, bleeding %, max attachment
+  loss); 2+ mm changes against any earlier exam; the clinician's stage/grade;
+  finalize to lock; printable chart.
+- **Clinical notes** — templates with pick-one and free-text prompts plus
+  today's completed procedures; drafts, sign to lock (signer and a SHA-256 of
+  the text are stored), corrections only as signed addenda; dentists manage
+  templates.
 - **Ledger** — family account; completing a procedure posts the charge;
   patient + insurance payments; credit/debit adjustments; append-only with
   reversals (reversing a procedure charge puts it back on the treatment plan);

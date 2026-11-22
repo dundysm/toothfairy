@@ -9,7 +9,9 @@ export const PERMISSIONS = [
   "patients.view",
   "patients.edit",
   "chart.view",
-  "chart.edit", // includes completing procedures, which posts charges
+  "chart.edit", // includes completing procedures (posts charges), perio charting, drafting notes
+  "notes.sign", // sign clinical notes (locks them); licensed clinicians
+  "templates.manage", // clinical note templates
   "plans.edit", // build treatment plans, present them, record acceptance
   "insurance.edit", // carriers, plans, patient coverage
   "ledger.view",
@@ -30,8 +32,8 @@ const clinical: Permission[] = ["schedule.view", "schedule.edit", "patients.view
 
 export const ROLE_PERMISSIONS: Record<Role, readonly Permission[]> = {
   owner: PERMISSIONS,
-  dentist: [...clinical, "reports.view"],
-  hygienist: clinical,
+  dentist: [...clinical, "notes.sign", "templates.manage", "reports.view"],
+  hygienist: [...clinical, "notes.sign"],
   assistant: clinical,
   front_desk: ["schedule.view", "schedule.edit", "patients.view", "patients.edit", "chart.view", "plans.edit", "insurance.edit", "ledger.view", "ledger.post", "claims.manage"],
   billing: ["schedule.view", "patients.view", "patients.edit", "chart.view", "insurance.edit", "ledger.view", "ledger.post", "ledger.reverse", "ledger.close", "claims.manage", "reports.view"],

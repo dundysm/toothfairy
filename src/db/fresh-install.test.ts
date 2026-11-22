@@ -48,5 +48,13 @@ describe("fresh install", () => {
     const practice = await one<{ statement_due_days: number; statement_message: string | null }>(sql`select statement_due_days, statement_message from practices limit 1`);
     expect(practice.statement_due_days).toBe(21);
     expect(practice.statement_message).toBeTruthy();
+
+    // clinical demo data: templates, finalized perio exams, signed notes whose hash matches the text
+    const tpl = await one<{ n: number }>(sql`select count(*)::int n from note_templates`);
+    expect(tpl.n).toBe(5);
+    const exams = await one<{ n: number }>(sql`select count(*)::int n from perio_exams where finalized_at is not null`);
+    expect(exams.n).toBe(4);
+    const badHash = await one<{ n: number }>(sql`select count(*)::int n from clinical_notes where status = 'signed' and content_hash <> encode(sha256(convert_to(body, 'UTF8')), 'hex')`);
+    expect(badHash.n).toBe(0);
   }, 120_000);
 });

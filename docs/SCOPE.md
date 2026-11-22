@@ -50,8 +50,8 @@ Status key: ✅ built · 🟡 partial · ⬜ not started
 |---|---|
 | Odontogram (32 permanent + 20 primary teeth), surfaces (M O D B/F L/I) | ✅ |
 | Chart existing work, conditions, planned treatment, completed work | 🟡 |
-| Perio chart (6-point probing, bleeding, recession, mobility, furcation) | ⬜ |
-| Clinical notes with templates, signed + locked | ⬜ |
+| Perio chart (6-point probing, bleeding, recession, mobility, furcation) | ✅ |
+| Clinical notes with templates, signed + locked | ✅ |
 | Prescriptions | ⬜ |
 | Imaging bridge (X-ray sensors, intraoral cameras, pano/CBCT viewers) | ⬜ |
 
@@ -138,7 +138,7 @@ Status key: ✅ built · 🟡 partial · ⬜ not started
 3. ~~Treatment plans + insurance estimates; fee schedules per plan~~ (done; still to do: frequency limits, waiting periods, tx-plan follow-up list).
 4. ~~Claims~~ (done: create, check, print, 837D, EOB posting, secondary, pre-auth; still to do: clearinghouse transmission, 835 ERA import, corrected claims, attachments).
 5. ~~Payments, statements, day sheet / end of day~~ (done: family split payments, receipts, voids, refunds, deposits, printed statement runs, day sheet with A/R proof, closing days; still to do: card processor, emailed/texted statements with pay links, payment plans, finance charges, collections).
-6. Perio chart, clinical notes with templates, documents.
+6. ~~Perio chart, clinical notes with templates~~ (done: keyboard perio entry along the probing path, attachment graph, exam-to-exam comparison, finalize, print; notes with prompt templates, sign-to-lock with content hash, signed addenda; still to do: documents/attachments, voice perio entry, auto-lock of unsigned notes, medical history forms).
 7. Recall system, reminders, two-way texting, online booking, intake forms.
 8. Reports.
 9. Migration tools (Dentrix first) — required before any real practice moves.

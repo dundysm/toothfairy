@@ -25,10 +25,15 @@ import { ClaimsTab } from "./claims-tab";
 import { getUnbilled, listClaims } from "@/server/claims";
 import { guarantorStatements, pendingInsuranceByGuarantor } from "@/server/billing";
 import { openChargesByPatient } from "@/lib/allocate";
+import { listNotes, listPerioExams, listTemplates, proceduresOn } from "@/server/clinical";
+import { PerioTab } from "./perio-tab";
+import { NotesTab } from "./notes-tab";
 import { getCoverage, getCoverageInputs, getPlans, listFeeSchedules, listInsurancePlans } from "@/server/plans";
 
 const TABS = [
   { key: "chart", label: "Chart" },
+  { key: "perio", label: "Perio" },
+  { key: "notes", label: "Clinical notes" },
   { key: "plans", label: "Treatment plans" },
   { key: "ledger", label: "Ledger" },
   { key: "claims", label: "Claims" },
@@ -133,6 +138,60 @@ async function PatientView({ params, searchParams }: Pick<Props, "params" | "sea
             defaultProviderId={patient.primaryProviderId}
             openPlans={(await getPlans(ctx, patient.id)).filter((p) => p.status === "proposed").map((p) => ({ id: p.id, name: p.name }))}
             showPrimary={age !== null && age < 12}
+          />
+        )}
+
+        {(tab === "perio" || tab === "notes") && !ctx.can("chart.view") && <NoAccess role={ctx.user.role} what="the clinical record" />}
+        {tab === "perio" && ctx.can("chart.view") && (
+          <PerioTab
+            key={patient.id}
+            patientId={patient.id}
+            exams={(await listPerioExams(ctx, patient.id)).map(({ exam: e, provider, finalizedByName }) => ({
+              id: e.id,
+              examDate: e.examDate,
+              providerId: e.providerId,
+              provider,
+              teeth: e.teeth,
+              notes: e.notes,
+              stage: e.stage,
+              grade: e.grade,
+              finalizedAt: e.finalizedAt?.toISOString() ?? null,
+              finalizedByName,
+            }))}
+            providers={providers.map((p) => ({ id: p.id, abbr: p.abbr, name: `${p.firstName} ${p.lastName}` }))}
+            canEdit={ctx.can("chart.edit")}
+            today={ctx.today}
+          />
+        )}
+        {tab === "notes" && ctx.can("chart.view") && (
+          <NotesTab
+            key={patient.id}
+            patientId={patient.id}
+            notes={(await listNotes(ctx, patient.id)).map((r) => {
+              const row = (x: typeof r) => ({
+                id: x.note.id,
+                parentId: x.note.parentId,
+                noteDate: x.note.noteDate,
+                providerId: x.note.providerId,
+                provider: x.provider,
+                body: x.note.body,
+                status: x.note.status,
+                authorId: x.note.authorId,
+                authorName: x.authorName,
+                signedName: x.note.signedName,
+                signedAt: x.note.signedAt?.toISOString() ?? null,
+              });
+              return { ...row(r), addenda: r.addenda.map((a) => row({ ...a, addenda: [] })) };
+            })}
+            templates={(await listTemplates(ctx)).map((t) => ({ id: t.id, name: t.name, category: t.category, body: t.body }))}
+            providers={providers.map((p) => ({ id: p.id, abbr: p.abbr, name: `${p.firstName} ${p.lastName}` }))}
+            proceduresToday={await proceduresOn(ctx, patient.id, ctx.today)}
+            today={ctx.today}
+            me={{ id: ctx.user.id, providerId: ctx.user.providerId }}
+            defaultProviderId={patient.primaryProviderId}
+            canWrite={ctx.can("chart.edit")}
+            canSign={ctx.can("notes.sign")}
+            canManageTemplates={ctx.can("templates.manage")}
           />
         )}
 
