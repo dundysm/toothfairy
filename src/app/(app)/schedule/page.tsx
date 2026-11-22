@@ -4,6 +4,8 @@ import { getContext } from "@/lib/session";
 import { addDays, isISODate } from "@/lib/dates";
 import { dayOfWeek } from "@/lib/availability";
 import { providerAvailability } from "@/db/provider-hours";
+import { asapCount, proceduresOn } from "@/db/followup";
+import { isDevOutbox } from "@/jobs/transport";
 import { getAppointmentsForRange, getLocation, getPatient, listOperatories, listProviders } from "@/server/queries";
 import { listRecallTypes, reminderHistory } from "@/server/recall";
 import { bookingsForAppointments, bookingsToReview } from "@/server/booking";
@@ -39,6 +41,9 @@ async function ScheduleData({ searchParams }: { searchParams: PageProps<"/schedu
   const history = await reminderHistory(ctx, appts.map((a) => a.id));
   const online = await bookingsForAppointments(ctx, appts.filter((a) => a.source === "online").map((a) => a.id));
   const toReview = ctx.can("schedule.edit") ? await bookingsToReview(ctx) : 0;
+  const procs = await proceduresOn(ctx.db, ctx.practiceId, appts.map((a) => a.id));
+  const asapN = await asapCount(ctx.db, ctx.practiceId, ctx.today);
+  const selectId = Number(sp.appt);
   // booking from the recall list: /schedule?date=…&book=<patientId>&recall=<typeId>
   const bookId = Number(sp.book);
   const bookPatient = ctx.can("schedule.edit") && Number.isInteger(bookId) && bookId > 0 ? await getPatient(ctx, bookId) : null;
@@ -62,6 +67,12 @@ async function ScheduleData({ searchParams }: { searchParams: PageProps<"/schedu
       timezone={ctx.practice.timezone}
       online={online}
       toReview={toReview}
+      procedures={procs}
+      asapCount={asapN}
+      initialSelectedId={Number.isInteger(selectId) && appts.some((a) => a.id === selectId) ? selectId : null}
+      canChart={ctx.can("chart.edit")}
+      practice={{ name: ctx.practice.name, phone: ctx.practice.phone ?? "the office" }}
+      devOutbox={isDevOutbox()}
       bookFor={
         bookPatient
           ? {
@@ -69,6 +80,7 @@ async function ScheduleData({ searchParams }: { searchParams: PageProps<"/schedu
               recallTypeId: bookRecall?.id ?? null,
               recallName: bookRecall?.name ?? null,
               minutes: bookRecall?.minutes ?? null,
+              treatment: sp.tx === "1",
             }
           : null
       }

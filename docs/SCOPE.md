@@ -40,8 +40,8 @@ Status key: ✅ built · 🟡 partial · ⬜ not started
 | Day view by operatory, 10/15-min slots | ✅ |
 | Book / move / cancel / mark broken; appointment status flow (scheduled → confirmed → arrived → seated → complete) | 🟡 |
 | Week view (everyone, one provider or one chair), provider hours and time off shown, multi-location ⬜ | 🟡 |
-| Find next available slot (online booking ✅; staff-side search ⬜) | 🟡 |
-| ASAP list / short-call list, unscheduled treatment list | ⬜ |
+| Find next available slot (online booking ✅; earlier times for ASAP visits ✅; general staff-side search ⬜) | 🟡 |
+| ASAP list (preferences, fill openings from cancellations, earlier-time finder, text offers) ✅ · unscheduled treatment list (procedures attached to visits, book next phase, follow-up log) ✅ | ✅ |
 | Recall (continuing care) — types, due dates from history, recall list, contact log, book from list | ✅ |
 | Production scheduled per day/provider | ⬜ |
 

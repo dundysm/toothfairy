@@ -405,6 +405,7 @@ export async function seedDemoExtras(db: AnyDb): Promise<void> {
   await seedImaging(db, P, todayISO(practice.timezone));
   await seedForms(db, P, todayISO(practice.timezone));
   await seedProviderHours(db, P, todayISO(practice.timezone));
+  await seedFollowup(db, P, todayISO(practice.timezone));
   // online booking on, with the standard visit types (first time only)
   if (!practice.bookingSlug) {
     await ensureBookingDefaults(db, P);
@@ -716,6 +717,84 @@ async function seedProviderHours(db: AnyDb, P: number, today: string) {
   const clash = hyg1 && future.find((a) => a.providerId === hyg1.id && a.date > today && a.startMin >= 840);
   if (hyg1 && clash) rows.push({ practiceId: P, providerId: hyg1.id, startDate: clash.date, endDate: clash.date, startMin: clash.startMin, endMin: clash.startMin + 60, reason: "Doctor's appointment" });
   if (rows.length) await db.insert(s.providerTimeOff).values(rows);
+}
+
+// ---------------------------------------------------------------- follow-up lists demo data
+
+/**
+ * Some planned treatment booked onto visits (the rest shows as unscheduled),
+ * and a few patients on the ASAP list. First run only (skipped once anyone is
+ * on the ASAP list).
+ */
+async function seedFollowup(db: AnyDb, P: number, today: string) {
+  const [already] = await db.select({ id: s.appointments.id }).from(s.appointments).where(and(eq(s.appointments.practiceId, P), eq(s.appointments.asap, true))).limit(1);
+  if (already) return;
+  const provs = await db.select().from(s.providers).where(eq(s.providers.practiceId, P));
+  const ops = await db.select().from(s.operatories).where(eq(s.operatories.practiceId, P));
+  const dds1 = provs.find((p) => p.abbr === "DDS1");
+  const hyg1 = provs.find((p) => p.abbr === "HYG1");
+  const op1 = ops.find((o) => o.name === "Op 1");
+  const hyg = ops.find((o) => o.name === "Hyg 1");
+  if (!dds1 || !hyg1 || !op1 || !hyg) return;
+  const weekday = (from: number) => {
+    let d = addDays(today, from);
+    while ([0, 6].includes(new Date(d + "T12:00:00Z").getUTCDay())) d = addDays(d, 1);
+    return d;
+  };
+  const daysAgo = (n: number) => new Date(Date.now() - n * 86_400_000);
+
+  const planned = await db
+    .select({ id: s.chartEntries.id, patientId: s.chartEntries.patientId, phase: s.chartEntries.phase, tooth: s.chartEntries.tooth, surfaces: s.chartEntries.surfaces, abbr: s.procedureCodes.abbr, minutes: s.procedureCodes.defaultMinutes })
+    .from(s.chartEntries)
+    .innerJoin(s.procedureCodes, eq(s.procedureCodes.id, s.chartEntries.procedureCodeId))
+    .where(and(eq(s.chartEntries.practiceId, P), eq(s.chartEntries.status, "planned"), isNull(s.chartEntries.appointmentId)))
+    .orderBy(asc(s.chartEntries.patientId), asc(s.chartEntries.phase), asc(s.chartEntries.id));
+  // planned at different times over the last months, so "how long ago" means something
+  for (const e of planned) await db.update(s.chartEntries).set({ createdAt: daysAgo(5 + ((e.id * 37) % 200)) }).where(eq(s.chartEntries.id, e.id));
+  type Item = (typeof planned)[number];
+  const byPatient = new Map<number, Item[]>();
+  for (const e of planned) byPatient.set(e.patientId, [...(byPatient.get(e.patientId) ?? []), e]);
+  const firstPhase = (list: Item[]) => list.filter((e) => e.phase === list[0].phase);
+  const reason = (list: Item[]) => list.map((e) => `${e.surfaces ? `${e.surfaces} ` : ""}${e.abbr}${e.tooth ? ` #${e.tooth}` : ""}`).join(", ");
+
+  // 1) two patients have their first phase booked on an existing visit with their dentist
+  const future = await db
+    .select()
+    .from(s.appointments)
+    .where(and(eq(s.appointments.practiceId, P), gte(s.appointments.date, addDays(today, 1)), inArray(s.appointments.status, ["scheduled", "confirmed"])));
+  let attached = 0;
+  for (const pid of [...byPatient.keys()]) {
+    if (attached >= 2) break;
+    const visit = future.find((a) => a.patientId === pid && a.operatoryId !== hyg.id && provs.find((p) => p.id === a.providerId)?.kind === "dentist");
+    if (!visit) continue;
+    const items = firstPhase(byPatient.get(pid)!);
+    await db.update(s.chartEntries).set({ appointmentId: visit.id, providerId: visit.providerId }).where(inArray(s.chartEntries.id, items.map((e) => e.id)));
+    await db.update(s.appointments).set({ reason: reason(items) }).where(eq(s.appointments.id, visit.id));
+    byPatient.delete(pid);
+    attached++;
+  }
+
+  // 2) a crown patient booked in about three weeks who'd come sooner, afternoons only
+  const crownPid = [...byPatient.keys()].find((pid) => byPatient.get(pid)!.some((e) => /crown/i.test(e.abbr))) ?? [...byPatient.keys()][0];
+  if (crownPid) {
+    const items = firstPhase(byPatient.get(crownPid)!);
+    const mins = Math.min(120, Math.max(30, Math.ceil(items.reduce((t, e) => t + e.minutes, 0) / 30) * 30));
+    const [a] = await db
+      .insert(s.appointments)
+      .values({ practiceId: P, patientId: crownPid, operatoryId: op1.id, providerId: dds1.id, date: weekday(17), startMin: 600, durationMin: mins, status: "scheduled", reason: reason(items), asap: true, asapSince: daysAgo(12), asapPrefs: { fromMin: 780 }, asapNote: "Works mornings; can leave after lunch" })
+      .returning();
+    await db.update(s.chartEntries).set({ appointmentId: a.id, providerId: dds1.id }).where(inArray(s.chartEntries.id, items.map((e) => e.id)));
+  }
+
+  // 3) a cleaning in a few weeks (Mon/Wed/Fri only), and a visit later this week (any time)
+  const booked = new Set(future.map((a) => a.patientId));
+  const actives = await db.select({ id: s.patients.id }).from(s.patients).where(and(eq(s.patients.practiceId, P), eq(s.patients.status, "active"))).orderBy(asc(s.patients.id));
+  const cleaner = actives.reverse().find((p) => !booked.has(p.id) && p.id !== crownPid);
+  if (cleaner) {
+    await db.insert(s.appointments).values({ practiceId: P, patientId: cleaner.id, operatoryId: hyg.id, providerId: hyg1.id, date: weekday(20), startMin: 540, durationMin: 60, status: "scheduled", reason: "Recall: exam, prophy", asap: true, asapSince: daysAgo(5), asapPrefs: { days: [1, 3, 5] } });
+  }
+  const late = future.filter((a) => a.date >= weekday(3) && a.operatoryId !== hyg.id).sort((a, b) => b.date.localeCompare(a.date))[0];
+  if (late) await db.update(s.appointments).set({ asap: true, asapSince: daysAgo(2), asapNote: "Tooth is sore, call anytime" }).where(eq(s.appointments.id, late.id));
 }
 
 // ---------------------------------------------------------------- patient forms demo data

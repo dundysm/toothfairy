@@ -10,6 +10,7 @@ import { isISODate } from "@/lib/dates";
 import { isValidTooth, normalizeSurfaces, quadrantOf } from "@/lib/teeth";
 import { searchPatients } from "@/server/queries";
 import { estimateEntries } from "@/server/plans";
+import { attachToAppointment } from "@/db/followup";
 import { syncRecalls } from "@/db/recall-setup";
 
 /*
@@ -169,10 +170,16 @@ async function assertNoOverlap(ctx: Ctx, a: z.infer<typeof apptInput>, excludeId
   if (clash.length) throw new Error("That chair is already booked at that time");
 }
 
-export async function bookAppointment(input: z.input<typeof apptInput>): Promise<ActionResult> {
+const bookExtras = z.object({
+  entryIds: z.array(id).max(40).optional(), // planned procedures to do at this visit
+  asap: z.boolean().optional(), // patient would take an earlier time
+});
+
+export async function bookAppointment(input: z.input<typeof apptInput> & z.input<typeof bookExtras>): Promise<ActionResult> {
   try {
     const ctx = await requirePermission("schedule.edit");
     const a = apptInput.parse(input);
+    const extra = bookExtras.parse({ entryIds: input.entryIds, asap: input.asap });
     await ownPatient(ctx, a.patientId);
     await owns(ctx, s.operatories, a.operatoryId);
     await owns(ctx, s.providers, a.providerId);
@@ -181,8 +188,15 @@ export async function bookAppointment(input: z.input<typeof apptInput>): Promise
       if (!t) throw new Error("Recall type not found");
     }
     await assertNoOverlap(ctx, a);
-    const [row] = await ctx.db.insert(s.appointments).values({ ...a, practiceId: ctx.practiceId }).returning();
-    await audit(ctx, "create", "appointment", row.id, { date: a.date, startMin: a.startMin });
+    const row = await ctx.db.transaction(async (tx) => {
+      const [r] = await tx
+        .insert(s.appointments)
+        .values({ ...a, practiceId: ctx.practiceId, ...(extra.asap ? { asap: true, asapSince: new Date() } : {}) })
+        .returning();
+      if (extra.entryIds?.length) await attachToAppointment(tx, ctx.practiceId, r.id, extra.entryIds, ctx.today);
+      return r;
+    });
+    await audit(ctx, "create", "appointment", row.id, { date: a.date, startMin: a.startMin, entryIds: extra.entryIds, asap: extra.asap });
     refresh();
     return { ok: true, id: row.id };
   } catch (e) {

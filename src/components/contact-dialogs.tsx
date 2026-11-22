@@ -15,6 +15,9 @@ export type ContactPatient = {
   emailOk: boolean;
 };
 
+/** What a contact is about, when it isn't a recall: following up planned treatment, or offering an earlier time. */
+export type ContactAbout = { topic: "treatment" | "asap"; label: string; appointmentId?: number | null; vars?: TemplateVars };
+
 export type MessageTemplate = { id: number; name: string; smsBody: string; emailSubject: string; emailBody: string; leadDays?: number | null };
 
 /** The recall template that fits where the patient is now: the latest one whose send date has passed (overdue notice for overdue patients). */
@@ -42,15 +45,15 @@ function Shell({ title, sub, onClose, children }: { title: string; sub?: string;
 }
 
 /** Record a call (or letter, or a word at the desk) that happened outside Toothfairy. */
-export function LogContactDialog(props: { patient: ContactPatient; recall: { typeId: number; typeName: string } | null; onClose: () => void; onDone?: () => void }) {
-  const { patient, recall, onClose } = props;
+export function LogContactDialog(props: { patient: ContactPatient; recall: { typeId: number; typeName: string } | null; about?: ContactAbout; onClose: () => void; onDone?: () => void }) {
+  const { patient, recall, about, onClose } = props;
   const [channel, setChannel] = useState<"phone" | "sms" | "email" | "letter" | "in_person">("phone");
   const [outcome, setOutcome] = useState<keyof typeof CONTACT_OUTCOMES>("left_message");
   const [note, setNote] = useState("");
   const [error, setError] = useState<string | null>(null);
   const [pending, start] = useTransition();
   return (
-    <Shell title={`Log contact · ${patient.name}`} sub={recall ? `About: ${recall.typeName}` : undefined} onClose={onClose}>
+    <Shell title={`Log contact · ${patient.name}`} sub={recall ? `About: ${recall.typeName}` : about ? `About: ${about.label}` : undefined} onClose={onClose}>
       <div className="mt-4 grid grid-cols-[110px_1fr] items-center gap-3 text-[13px]">
         <label className="text-muted" htmlFor="lc-ch">How</label>
         <select id="lc-ch" className="input" value={channel} onChange={(e) => setChannel(e.target.value as typeof channel)}>
@@ -80,7 +83,7 @@ export function LogContactDialog(props: { patient: ContactPatient; recall: { typ
           disabled={pending}
           onClick={() =>
             start(async () => {
-              const r = await logContact({ patientId: patient.id, recallTypeId: recall?.typeId ?? null, channel, outcome, note: note || null });
+              const r = await logContact({ patientId: patient.id, recallTypeId: recall?.typeId ?? null, channel, outcome, note: note || null, topic: about?.topic, appointmentId: about?.appointmentId ?? null });
               if (r.ok) {
                 props.onDone?.();
                 onClose();
@@ -99,6 +102,7 @@ export function LogContactDialog(props: { patient: ContactPatient; recall: { typ
 export function MessageDialog(props: {
   patient: ContactPatient;
   recall: { typeId: number; typeName: string; due: string } | null;
+  about?: ContactAbout;
   templates: MessageTemplate[];
   practice: { name: string; phone: string };
   devOutbox: boolean;
@@ -106,7 +110,7 @@ export function MessageDialog(props: {
   onClose: () => void;
   onDone?: () => void;
 }) {
-  const { patient, recall, templates, practice, onClose } = props;
+  const { patient, recall, about, templates, practice, onClose } = props;
   const initial = bestTemplate(templates, recall?.due, props.today);
   const smsTo = patient.textOk ? toE164(patient.phone) : null;
   const emailTo = patient.emailOk ? patient.email : null;
@@ -118,6 +122,7 @@ export function MessageDialog(props: {
     practice_phone: practice.phone,
     recall: recall?.typeName.toLowerCase(),
     due_date: recall ? formatDate(recall.due, { year: undefined }) : undefined,
+    ...about?.vars,
   };
   const fill = (t: MessageTemplate | undefined, ch: "sms" | "email") =>
     t ? { subject: renderTemplate(t.emailSubject, vars), body: renderTemplate(ch === "sms" ? t.smsBody : t.emailBody, vars) } : { subject: practice.name, body: "" };
@@ -136,7 +141,7 @@ export function MessageDialog(props: {
   const seg = smsSegments(body);
   const none = !smsTo && !emailTo;
   return (
-    <Shell title={`Message · ${patient.name}`} sub={recall ? `About: ${recall.typeName}, due ${formatDate(recall.due)}` : undefined} onClose={onClose}>
+    <Shell title={`Message · ${patient.name}`} sub={recall ? `About: ${recall.typeName}, due ${formatDate(recall.due)}` : about ? `About: ${about.label}` : undefined} onClose={onClose}>
       {none ? (
         <p className="mt-4 rounded-md bg-warn-soft px-3 py-2 text-[13px] text-warn">
           No way to message this patient: {!patient.textOk ? "they haven't agreed to texts" : "no mobile number"}, and {patient.emailOk ? "no email on file" : "they opted out of email"}. Call instead, or update Patient info.
@@ -189,7 +194,7 @@ export function MessageDialog(props: {
             disabled={pending || !body.trim()}
             onClick={() =>
               start(async () => {
-                const r = await sendPatientMessage({ patientId: patient.id, recallTypeId: recall?.typeId ?? null, channel, subject, body });
+                const r = await sendPatientMessage({ patientId: patient.id, recallTypeId: recall?.typeId ?? null, channel, subject, body, topic: about?.topic, appointmentId: about?.appointmentId ?? null });
                 if (r.ok) {
                   props.onDone?.();
                   onClose();

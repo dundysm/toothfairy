@@ -274,6 +274,11 @@ export const appointments = pgTable(
     recallTypeId: integer("recall_type_id").references((): AnyPgColumn => recallTypes.id), // booked for this recall
     source: text("source", { enum: ["staff", "online"] }).notNull().default("staff"),
     pendingApproval: boolean("pending_approval").notNull().default(false), // online request holding the slot until staff approve it
+    // ASAP list: the patient would take an earlier time if one opens up
+    asap: boolean("asap").notNull().default(false),
+    asapSince: timestamp("asap_since", { withTimezone: true }),
+    asapNote: text("asap_note"),
+    asapPrefs: jsonb("asap_prefs").$type<{ days?: number[]; fromMin?: number | null; toMin?: number | null }>(),
     createdAt: createdAt(),
   },
   (t) => [index("appointments_day").on(t.practiceId, t.date), index("appointments_patient").on(t.patientId)],
@@ -332,7 +337,7 @@ export const chartEntries = pgTable(
     note: text("note"),
     createdAt: createdAt(),
   },
-  (t) => [index("chart_entries_patient").on(t.patientId)],
+  (t) => [index("chart_entries_patient").on(t.patientId), index("chart_entries_appt").on(t.appointmentId)],
 );
 
 // ---------------------------------------------------------------- ledger
@@ -678,7 +683,7 @@ export const patientRecalls = pgTable(
 );
 
 export const commChannel = pgEnum("comm_channel", ["sms", "email", "phone", "letter", "in_person"]);
-export const commPurpose = pgEnum("comm_purpose", ["appointment_reminder", "recall_reminder", "confirmation", "manual"]);
+export const commPurpose = pgEnum("comm_purpose", ["appointment_reminder", "recall_reminder", "confirmation", "manual", "treatment_followup", "asap_offer"]);
 export const commStatus = pgEnum("comm_status", ["queued", "sent", "failed", "logged"]);
 
 /**

@@ -12,6 +12,8 @@ import { decideOnlineBooking } from "@/app/booking-actions";
 import type { BookingSummary } from "@/server/booking";
 import { bookedConflict, cleanHours, DEFAULT_HOURS, dayOfWeek, workingOn, type ProviderAvail, type WeekHours } from "@/lib/availability";
 import { WeekGrid } from "./week-grid";
+import { AsapSection, VisitTreatment, type VisitProc } from "./visit-extras";
+import { FillOpeningDialog } from "@/components/fill-opening";
 import { reassignAppointment } from "@/app/schedule-actions";
 
 type Op = { id: number; name: string };
@@ -37,12 +39,24 @@ export function ScheduleBoard(props: {
   timezone: string;
   online: Record<number, BookingSummary>;
   toReview: number;
-  bookFor: { patient: BookPatient; recallTypeId: number | null; recallName: string | null; minutes: number | null } | null;
+  procedures: VisitProc[];
+  asapCount: number;
+  initialSelectedId: number | null;
+  canChart: boolean;
+  practice: { name: string; phone: string };
+  devOutbox: boolean;
+  bookFor: { patient: BookPatient; recallTypeId: number | null; recallName: string | null; minutes: number | null; treatment?: boolean } | null;
 }) {
   const { date, view, weekStart, avail, today, location, operatories, providers, appointments, canEdit, recallTypes, reminders, timezone, bookFor, online, toReview } = props;
   const router = useRouter();
   const [pending, start] = useTransition();
-  const [selectedId, setSelectedId] = useState<number | null>(null);
+  const [selectedId, setSelectedId] = useState<number | null>(props.initialSelectedId);
+  const [fill, setFill] = useState<{ date: string; operatoryId: number; startMin: number; intro?: string } | null>(null);
+  const procsByAppt = useMemo(() => {
+    const m = new Map<number, VisitProc[]>();
+    for (const p of props.procedures) if (p.appointmentId) m.set(p.appointmentId, [...(m.get(p.appointmentId) ?? []), p]);
+    return m;
+  }, [props.procedures]);
   const [booking, setBooking] = useState<{ date: string; operatoryId: number; startMin: number; providerId?: number } | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [dragId, setDragId] = useState<number | null>(null);
@@ -68,7 +82,7 @@ export function ScheduleBoard(props: {
   }, [appointments]);
 
   // keep the "booking for" banner (and the week view's filter) while paging
-  const bookQs = bookFor ? `&book=${bookFor.patient.id}${bookFor.recallTypeId ? `&recall=${bookFor.recallTypeId}` : ""}` : "";
+  const bookQs = bookFor ? `&book=${bookFor.patient.id}${bookFor.recallTypeId ? `&recall=${bookFor.recallTypeId}` : ""}${bookFor.treatment ? "&tx=1" : ""}` : "";
   const viewQs = (v: "day" | "week", f = props.filter) => (v === "week" ? `&view=week${f ? `&filter=${f}` : ""}` : "");
   const go = (d: string, v = view, f = props.filter) => router.push(`/schedule?date=${d}${viewQs(v, f)}${bookQs}`);
   const endBooking = () => router.replace(`/schedule?date=${date}${viewQs(view)}`);
@@ -121,6 +135,12 @@ export function ScheduleBoard(props: {
     start(async () => {
       const r = await setAppointmentStatus(id, status);
       setError(r.ok ? null : r.error);
+      // a cancellation or no-show frees the time: offer it to the ASAP list
+      const a = appointments.find((x) => x.id === id);
+      if (r.ok && a && (status === "cancelled" || status === "broken") && a.date >= today && canEdit) {
+        setSelectedId(null);
+        setFill({ date: a.date, operatoryId: a.operatoryId, startMin: a.startMin, intro: `${a.patientName}'s visit is ${status === "broken" ? "marked broken" : "cancelled"}.` });
+      }
     });
   }
 
@@ -161,6 +181,7 @@ export function ScheduleBoard(props: {
           </select>
         )}
         <Link href="/schedule/hours" className="text-[12px] text-muted hover:text-ink hover:underline">Hours &amp; time off</Link>
+        <Link href="/recall/asap" className="text-[12px] text-muted hover:text-ink hover:underline">ASAP list{props.asapCount ? ` (${props.asapCount})` : ""}</Link>
         <div className="ml-auto flex flex-wrap items-center gap-1.5">
           {toReview > 0 && (
             <Link href="/schedule/online" className="chip bg-warn-soft text-warn hover:underline">{toReview} online booking{toReview === 1 ? "" : "s"} to review</Link>
@@ -296,6 +317,7 @@ export function ScheduleBoard(props: {
                           <div className="flex items-center gap-1 font-semibold text-ink">
                             {conflict(a) && <span className="text-warn" title={conflict(a)!}>⚠</span>}
                             {a.medicalAlerts && <span className="text-danger" title={a.medicalAlerts}>⚕</span>}
+                            {a.asap && <span className="shrink-0 rounded bg-accent px-1 text-[9px] font-semibold text-white" title="On the ASAP list: would take an earlier time">ASAP</span>}
                             <span className={`truncate ${a.status === "broken" ? "line-through" : ""}`}>{a.patientName}</span>
                             {a.source === "online" && <span className={`ml-auto shrink-0 rounded px-1 text-[9px] font-semibold ${a.pendingApproval ? "bg-warn text-white" : "bg-accent-soft text-accent"}`} title={a.pendingApproval ? "Online request: waiting for approval" : "Booked online"}>{a.pendingApproval ? "REQUEST" : "ONLINE"}</span>}
                           </div>
@@ -400,6 +422,8 @@ export function ScheduleBoard(props: {
                 ))}
               </div>
             </div>
+            <VisitTreatment key={`tx-${selected.id}`} appt={selected} procs={procsByAppt.get(selected.id) ?? []} canEdit={canEdit} canChart={props.canChart} today={today} onError={setError} />
+            <AsapSection key={`asap-${selected.id}`} appt={selected} canEdit={canEdit} onError={setError} onFindEarlier={() => router.push(`/recall/asap?earlier=${selected.id}`)} />
             {online[selected.id] && <OnlinePanel b={online[selected.id]} pending={selected.pendingApproval} canEdit={canEdit} onError={setError} />}
             <div className="mt-4">
               <div className="label">Reminders</div>
@@ -409,7 +433,9 @@ export function ScheduleBoard(props: {
                     <li key={i} className="flex gap-1.5">
                       <span className="text-muted">{new Date(m.at).toLocaleString("en-US", { timeZone: timezone, month: "short", day: "numeric", hour: "numeric", minute: "2-digit" })}</span>
                       <span>
-                        {m.direction === "in" ? (m.purpose === "confirmation" ? "Patient replied by link" : "Patient confirmed by link") : `${m.channel === "sms" ? "Text" : m.channel === "email" ? "Email" : m.channel} ${m.purpose === "confirmation" ? "booking confirmation" : "reminder"}`}
+                        {m.direction === "in"
+                          ? m.purpose === "confirmation" ? "Patient replied by link" : "Patient confirmed by link"
+                          : `${m.channel === "sms" ? "Text" : m.channel === "email" ? "Email" : m.channel === "phone" ? "Call" : m.channel} ${m.purpose === "confirmation" ? "booking confirmation" : m.purpose === "asap_offer" ? "offering an earlier time" : m.status === "logged" ? "logged" : "reminder"}`}
                         {m.status === "failed" ? <span className="text-danger"> · failed</span> : m.transport === "dev-outbox" ? <span className="text-muted"> · dev outbox</span> : ""}
                       </span>
                     </li>
@@ -443,6 +469,24 @@ export function ScheduleBoard(props: {
           preset={bookFor ? { patient: bookFor.patient, recallTypeId: bookFor.recallTypeId } : null}
           onClose={() => setBooking(null)}
           onBooked={bookFor ? endBooking : undefined}
+          treatmentFirst={!!bookFor?.treatment}
+          onFill={() => {
+            setFill({ date: booking.date, operatoryId: booking.operatoryId, startMin: booking.startMin });
+            setBooking(null);
+          }}
+        />
+      )}
+      {fill && (
+        <FillOpeningDialog
+          key={`${fill.date}-${fill.operatoryId}-${fill.startMin}`}
+          slot={{ date: fill.date, operatoryId: fill.operatoryId, startMin: fill.startMin }}
+          intro={fill.intro}
+          operatories={operatories}
+          providers={providers}
+          practice={props.practice}
+          devOutbox={props.devOutbox}
+          today={today}
+          onClose={() => setFill(null)}
         />
       )}
     </div>

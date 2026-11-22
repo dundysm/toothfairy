@@ -185,3 +185,26 @@ export const CONTACT_OUTCOMES = {
   wrong_number: "Wrong number",
   declined: "Declined for now",
 } as const;
+
+/** Starting texts for follow-up messages that aren't recall reminders (ids are negative: not stored). */
+export const FOLLOWUP_TEMPLATES = {
+  treatment: [
+    {
+      id: -1,
+      name: "Treatment follow-up",
+      smsBody: "Hi {first_name}, this is {practice}. Your recommended treatment isn't scheduled yet. Call {practice_phone} and we'll find a time that works.",
+      emailSubject: "Your treatment at {practice}",
+      emailBody:
+        "Hi {first_name},\n\nWhen you were last in, the doctor recommended treatment that we haven't scheduled yet. Putting it off can make it bigger and more costly later.\n\nCall us at {practice_phone} and we'll find a time that works for you, and go over what your insurance covers.\n\n{practice}",
+    },
+  ],
+  asap: [
+    {
+      id: -2,
+      name: "Earlier time offer",
+      smsBody: "Hi {first_name}, {practice} here. An earlier time opened up: {date} at {time} with {provider}. Want it? Call {practice_phone}.",
+      emailSubject: "An earlier appointment opened up",
+      emailBody: "Hi {first_name},\n\nYou asked us to let you know if an earlier time came up. One just did: {date} at {time} with {provider}.\n\nIf you'd like it, call us at {practice_phone}. It goes to the first person who takes it.\n\n{practice}",
+    },
+  ],
+};

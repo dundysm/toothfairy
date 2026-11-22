@@ -58,6 +58,18 @@ Colours are the `--brand-*` and `--nav-*` tokens in `src/app/globals.css`.
   time off. Time they aren't working is shaded; visits booked while their
   provider is off get a ⚠ and can be handed to another provider from the side
   panel; booking warns but allows; online booking only offers working hours.
+- **Follow-up lists** (Recall & lists) — **Unscheduled treatment**: patients
+  with planned procedures not on a live future visit, biggest first, with
+  filters (plan accepted/proposed, provider, amount, age), next visit, last
+  follow-up, log call / message, and Book (opens the schedule with the next
+  phase pre-picked; length and reason come from the procedures). Procedures
+  are attached to the visit they'll be done at; a cancelled, broken or missed
+  visit puts them back on the list. "Mark done" on the visit completes them.
+  **ASAP list**: visits whose patient would come sooner, with the days and
+  times they can do. Cancelling or breaking a visit, or clicking a free slot,
+  shows who on the list fits (their provider first, longest wait next); text
+  the offer or move them in one click. Each ASAP patient also gets a list of
+  earlier open times.
 - **Patients** — search by name, phone, chart #, DOB; create / edit; families
   with a guarantor who owns the account; medical alerts and allergies shown in
   red/orange everywhere.

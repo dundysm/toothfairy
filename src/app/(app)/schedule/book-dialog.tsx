@@ -6,6 +6,10 @@ import { recallOptionsFor, type RecallOption } from "@/app/recall-actions";
 import { formatDate, minToLabel } from "@/lib/dates";
 import { providerAvailable, workingOn, type ProviderAvail } from "@/lib/availability";
 import type { Prov } from "./schedule-board";
+import { asapFitsAt, plannedTreatment } from "@/app/followup-actions";
+import type { PlannedItem } from "@/db/followup";
+import { minutesFor, reasonFor as procReason } from "@/lib/asap";
+import { PlannedChecklist } from "./visit-extras";
 
 type Hit = Awaited<ReturnType<typeof findPatients>>[number];
 export type BookPatient = Pick<Hit, "id" | "chartNo" | "firstName" | "lastName" | "birthDate" | "phone">;
@@ -33,6 +37,8 @@ export function BookDialog(props: {
   preset?: { patient: BookPatient; recallTypeId: number | null } | null;
   onClose: () => void;
   onBooked?: () => void;
+  treatmentFirst?: boolean; // booking from the unscheduled treatment list: pre-pick the next phase
+  onFill?: () => void; // switch to filling this time from the ASAP list
 }) {
   const { date, operatory, slotMin, opensMin, closesMin, providers, recallTypes, preset, onClose } = props;
   const avail = props.avail ?? {};
@@ -56,11 +62,55 @@ export function BookDialog(props: {
   const [reason, setReason] = useState(isHyg && !preset ? "Recall: exam, prophy, BWX" : "");
   const [recallTypeId, setRecallTypeId] = useState<number | null>(preset?.recallTypeId ?? null);
   const [options, setOptions] = useState<RecallOption[]>([]);
+  const [planned, setPlanned] = useState<PlannedItem[]>([]);
+  const [picked, setPicked] = useState<number[]>([]);
+  const [asap, setAsap] = useState(false);
+  const [asapFits, setAsapFits] = useState(0);
   const [error, setError] = useState<string | null>(null);
   const [pending, start] = useTransition();
   const inputRef = useRef<HTMLInputElement>(null);
 
   useEffect(() => inputRef.current?.focus(), []);
+  // is there someone on the ASAP list who could take this time instead?
+  useEffect(() => {
+    if (preset || !props.onFill) return;
+    let live = true;
+    asapFitsAt({ date, operatoryId: operatory.id, startMin: props.startMin }).then((r) => live && setAsapFits(r.fits.length));
+    return () => {
+      live = false;
+    };
+  }, [date, operatory.id, props.startMin, preset, props.onFill]);
+  // their planned treatment (pre-picking the next phase when booking from the unscheduled list)
+  useEffect(() => {
+    if (!patient) return;
+    let live = true;
+    plannedTreatment(patient.id).then((items) => {
+      if (!live) return;
+      setPlanned(items);
+      if (props.treatmentFirst) {
+        const open = items.filter((i) => i.scheduledApptId == null);
+        const phase = Math.min(...open.map((i) => i.phase));
+        const next = open.filter((i) => i.phase === phase);
+        if (next.length) {
+          setPicked(next.map((i) => i.id));
+          setDurationMin(minutesFor(next.map((i) => i.minutes), slotMin));
+          setReason(procReason(next));
+        }
+      }
+    });
+    return () => {
+      live = false;
+    };
+  }, [patient, props.treatmentFirst, slotMin]);
+
+  function pick(ids: number[]) {
+    setPicked(ids);
+    const chosen = planned.filter((i) => ids.includes(i.id));
+    if (chosen.length) {
+      setDurationMin(minutesFor(chosen.map((i) => i.minutes), slotMin));
+      setReason(procReason(chosen));
+    }
+  }
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => e.key === "Escape" && onClose();
     window.addEventListener("keydown", onKey);
@@ -117,7 +167,7 @@ export function BookDialog(props: {
     e.preventDefault();
     if (!patient) return setError("Pick a patient");
     start(async () => {
-      const r = await bookAppointment({ patientId: patient.id, operatoryId, providerId, date, startMin, durationMin, reason, recallTypeId });
+      const r = await bookAppointment({ patientId: patient.id, operatoryId, providerId, date, startMin, durationMin, reason, recallTypeId, entryIds: picked, asap });
       if (r.ok) {
         props.onBooked?.();
         onClose();
@@ -135,9 +185,14 @@ export function BookDialog(props: {
   };
   const chairs = props.operatories ?? [operatory];
   return (
-    <div className="fixed inset-0 z-50 flex items-start justify-center bg-black/30 pt-24" onMouseDown={onClose}>
-      <form onSubmit={submit} onMouseDown={(e) => e.stopPropagation()} className="card w-[460px] p-5 shadow-xl">
+    <div className="fixed inset-0 z-50 flex items-start justify-center bg-black/30 pt-16" onMouseDown={onClose}>
+      <form onSubmit={submit} onMouseDown={(e) => e.stopPropagation()} className="card max-h-[88vh] w-[480px] overflow-auto p-5 shadow-xl">
         <h2 className="text-[15px] font-semibold">New appointment</h2>
+        {asapFits > 0 && !patient && (
+          <button type="button" className="mt-2 w-full rounded-md border border-accent/30 bg-accent-soft px-2.5 py-1.5 text-left text-[12px] text-accent hover:underline" onClick={props.onFill}>
+            {asapFits} patient{asapFits === 1 ? "" : "s"} on the ASAP list could take this time → fill from the ASAP list
+          </button>
+        )}
         <p className="text-xs text-muted">{chairs.find((o) => o.id === operatoryId)?.name} · {formatDate(date)}</p>
 
         <div className="mt-4">
@@ -219,6 +274,16 @@ export function BookDialog(props: {
             </select>
           </label>
         )}
+        {patient && planned.length > 0 && (
+          <div className="mt-3">
+            <span className="label">Planned treatment to do at this visit</span>
+            <PlannedChecklist items={planned} selected={picked} onChange={pick} />
+          </div>
+        )}
+        <label className="mt-3 flex items-center gap-2 text-[12.5px]">
+          <input type="checkbox" checked={asap} onChange={(e) => setAsap(e.target.checked)} />
+          Wants an earlier time if one opens (ASAP list)
+        </label>
         {chosen?.booked && <p className="mt-2 text-[12px] text-warn">{chosen.name} is already booked for this patient.</p>}
 
         {error && <p className="mt-3 text-[13px] text-danger">{error}</p>}

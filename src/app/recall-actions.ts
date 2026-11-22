@@ -113,7 +113,18 @@ const contactInput = z.object({
   channel: z.enum(["phone", "sms", "email", "letter", "in_person"]),
   outcome: z.enum(Object.keys(CONTACT_OUTCOMES) as [keyof typeof CONTACT_OUTCOMES, ...(keyof typeof CONTACT_OUTCOMES)[]]),
   note: z.string().trim().max(1000).nullable(),
+  topic: z.enum(["treatment", "asap"]).optional(), // unscheduled treatment follow-up, or offering an earlier time
+  appointmentId: id.nullable().optional(),
 });
+
+const PURPOSE = { treatment: "treatment_followup", asap: "asap_offer" } as const;
+
+async function ownAppointment(ctx: Awaited<ReturnType<typeof requirePermission>>, appointmentId: number | null | undefined, patientId: number) {
+  if (!appointmentId) return null;
+  const [a] = await ctx.db.select({ id: s.appointments.id }).from(s.appointments).where(and(eq(s.appointments.practiceId, ctx.practiceId), eq(s.appointments.id, appointmentId), eq(s.appointments.patientId, patientId)));
+  if (!a) throw new Error("Appointment not found");
+  return a.id;
+}
 
 /** A call (or text from a personal phone, letter, chat at the desk) that happened outside Toothfairy. */
 export async function logContact(input: z.input<typeof contactInput>): Promise<RecallResult> {
@@ -122,9 +133,10 @@ export async function logContact(input: z.input<typeof contactInput>): Promise<R
     const c = contactInput.parse(input);
     const p = await ownPatient(ctx, c.patientId);
     if (c.recallTypeId) await ownType(ctx, c.recallTypeId);
+    const appointmentId = await ownAppointment(ctx, c.appointmentId, p.id);
     const [row] = await ctx.db
       .insert(s.communications)
-      .values({ practiceId: ctx.practiceId, patientId: p.id, channel: c.channel, direction: "out", purpose: "manual", status: "logged", outcome: c.outcome, recallTypeId: c.recallTypeId, body: c.note || null, createdBy: ctx.user.id })
+      .values({ practiceId: ctx.practiceId, patientId: p.id, channel: c.channel, direction: "out", purpose: c.topic ? PURPOSE[c.topic] : "manual", status: "logged", outcome: c.outcome, recallTypeId: c.recallTypeId, appointmentId, body: c.note || null, createdBy: ctx.user.id })
       .returning({ id: s.communications.id });
     await audit(ctx, "log_contact", "communication", row.id, { patientId: p.id, channel: c.channel, outcome: c.outcome });
     refresh();
@@ -140,6 +152,8 @@ const messageInput = z.object({
   channel: z.enum(["sms", "email"]),
   subject: z.string().trim().max(200).optional(),
   body: z.string().trim().min(1, "The message is empty").max(1600, "Texts are limited to 1,600 characters"),
+  topic: z.enum(["treatment", "asap"]).optional(),
+  appointmentId: id.nullable().optional(),
 });
 
 /** Staff send one message to one patient (typed or from a template, already filled in on screen). */
@@ -149,6 +163,7 @@ export async function sendPatientMessage(input: z.input<typeof messageInput>): P
     const m = messageInput.parse(input);
     const p = await ownPatient(ctx, m.patientId);
     if (m.recallTypeId) await ownType(ctx, m.recallTypeId);
+    const appointmentId = await ownAppointment(ctx, m.appointmentId, p.id);
     const bad = unknownTokens(m.body);
     if (bad.length) throw new Error(`Fill in or remove {${bad.join("}, {")}} before sending`);
     let to: string | null;
@@ -163,7 +178,7 @@ export async function sendPatientMessage(input: z.input<typeof messageInput>): P
     }
     const r = await deliver(
       ctx.db,
-      { practiceId: ctx.practiceId, patientId: p.id, purpose: m.recallTypeId ? "recall_reminder" : "manual", recallTypeId: m.recallTypeId, createdBy: ctx.user.id },
+      { practiceId: ctx.practiceId, patientId: p.id, purpose: m.topic ? PURPOSE[m.topic] : m.recallTypeId ? "recall_reminder" : "manual", recallTypeId: m.recallTypeId, appointmentId, createdBy: ctx.user.id },
       m.channel === "sms" ? { channel: "sms", to, body: m.body } : { channel: "email", to, subject: m.subject || ctx.practice.name, body: m.body },
     );
     await audit(ctx, "send_message", "communication", r.id, { patientId: p.id, channel: m.channel, ok: r.ok });

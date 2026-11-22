@@ -178,6 +178,7 @@ export function WeekGrid(props: {
                     <div className="px-1 py-px">
                       <div className="flex items-center gap-0.5 font-semibold text-ink">
                         {warn && <span className="text-warn">⚠</span>}
+                        {a.asap && <span className="shrink-0 rounded bg-accent px-0.5 text-[8.5px] font-semibold text-white" title="ASAP list">ASAP</span>}
                         <span className={`truncate ${a.status === "broken" ? "line-through" : ""}`}>{a.patientName}</span>
                       </div>
                       {height > 26 && <div className="truncate text-muted">{minToLabel(a.startMin)}{filter?.kind === "prov" ? "" : ` · ${a.providerAbbr}`}</div>}
