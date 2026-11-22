@@ -5,6 +5,9 @@ import { getContext } from "@/lib/session";
 import { listProviders } from "@/server/queries";
 import { formatDate } from "@/lib/dates";
 import { BooksForm, PracticeForm, ProviderRow, StatementSettingsForm } from "./settings-forms";
+import { ImagingComputers } from "./imaging-computers";
+import { listBridgeDevices } from "@/server/imaging";
+import { publicBaseUrl } from "@/server/recall";
 
 export const metadata: Metadata = { title: "Practice settings" };
 
@@ -40,6 +43,10 @@ async function Settings() {
         </div>
       </section>
       <StatementSettingsForm message={p.statementMessage ?? ""} dueDays={p.statementDueDays} />
+      <ImagingComputers
+        devices={(await listBridgeDevices(ctx)).map((d) => ({ ...d, createdAt: d.createdAt.toISOString(), lastSeenAt: d.lastSeenAt?.toISOString() ?? null, revokedAt: d.revokedAt?.toISOString() ?? null }))}
+        origin={await publicBaseUrl()}
+      />
       <section className="card p-4">
         <h2 className="text-[13px] font-semibold">Closed days</h2>
         <p className="mt-0.5 text-xs text-muted">

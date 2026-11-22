@@ -86,6 +86,23 @@ Colours are the `--brand-*` and `--nav-*` tokens in `src/app/globals.css`.
   attachment level; summary (sites ≥4 / ≥6 mm, bleeding %, max attachment
   loss); 2+ mm changes against any earlier exam; the clinician's stage/grade;
   finalize to lock; printable chart.
+- **Imaging** — X-rays and photos on each patient's Imaging tab: full-mouth
+  series (18), 4- and 2-film bitewing mounts laid out patient's-right-on-left
+  with each slot's teeth; panos, photos and anything else by date; upload
+  JPEG / PNG / TIFF / HEIC / DICOM (uncompressed or JPEG baseline; 12-bit
+  windowing, MONOCHROME1, pixel spacing). Viewer with zoom, pan, brightness,
+  contrast, invert, rotate, flip, a calibrated ruler (mm from DICOM spacing),
+  and side-by-side compare of two images. Originals kept byte-for-byte
+  (SHA-256 recorded) next to a preview and thumbnail; images are archived with
+  a reason, never deleted; downloads are audited. Storage in
+  `TOOTHFAIRY_IMAGE_DIR` (default `.data/images`).
+- **Imaging bridge** — `bridge/toothfairy-bridge.mjs`, a no-dependency Node
+  agent for operatory PCs: **Open in imaging software** sends it a ticket the
+  server signed for that computer (60 s, single use); it starts the program
+  configured on that PC with the patient's details as arguments (or a patient
+  file), then uploads new images from the export folder to that patient. Add,
+  pair and revoke computers under Practice → Imaging computers. See
+  `bridge/README.md`.
 - **Clinical notes** — templates with pick-one and free-text prompts plus
   today's completed procedures; drafts, sign to lock (signer and a SHA-256 of
   the text are stored), corrections only as signed addenda; dentists manage
@@ -160,6 +177,7 @@ Colours are the `--brand-*` and `--nav-*` tokens in `src/app/globals.css`.
 | `src/server/queries.ts` | All reads, tenant-scoped. |
 | `src/lib/session.ts` | Request context (practice + actor). Auth plugs in here. |
 | `src/lib/aging.ts`, `teeth.ts`, `money.ts`, `dates.ts` | Pure domain logic. |
+| `src/lib/dicom.ts`, `src/lib/mounts.ts`, `src/db/image-store.ts`, `bridge/` | Imaging: DICOM reader, mount templates, image storage, bridge agent. |
 | `src/lib/import/`, `src/db/importer.ts` | Data migration: field maps, normalizers, planner (pure), writer / undo / reconcile. |
 | `drizzle/` | SQL migrations (`npx drizzle-kit generate` after schema changes). |
 

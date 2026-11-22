@@ -43,3 +43,7 @@ next-env.d.ts
 # local embedded database
 /.data/
 /.data-backup*/
+
+# imaging bridge: per-computer secrets and state
+bridge/bridge.config.json
+bridge/.bridge-state.json

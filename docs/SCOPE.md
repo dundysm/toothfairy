@@ -53,7 +53,7 @@ Status key: ✅ built · 🟡 partial · ⬜ not started
 | Perio chart (6-point probing, bleeding, recession, mobility, furcation) | ✅ |
 | Clinical notes with templates, signed + locked | ✅ |
 | Prescriptions | ⬜ |
-| Imaging bridge (X-ray sensors, intraoral cameras, pano/CBCT viewers) | ⬜ |
+| Imaging: mounts, viewer, compare, DICOM (uncompressed / JPEG baseline) ✅ · bridge agent to launch imaging software + import its exports ✅ · tested with a real sensor / vendor ⬜ · compressed DICOM, CBCT volumes, direct TWAIN capture, claim attachments ⬜ | 🟡 |
 
 ### 1.5 Treatment planning
 | Feature | Status |
@@ -142,7 +142,7 @@ Status key: ✅ built · 🟡 partial · ⬜ not started
 7. ~~Recall system, reminders~~ (done: recall types + list + contact log, booking from recall, automatic appointment/recall reminders with confirm links, templates, quiet hours, consent; still to do: connect a real SMS + email provider, two-way texting / inbound replies, online booking, intake forms, find-next-opening).
 8. Reports.
 9. ~~Migration tools (Dentrix first)~~ (done: CSV import of patients/families, providers, insurance, fees, chart history, appointments, ledger history or balance forward, recall, notes; column mapping, dry-run check, one-transaction import, undo, reconciliation against Dentrix totals; still to do: test with a real Dentrix export, outstanding claims, perio charts, images and documents, other systems).
-10. Imaging bridge, eligibility, ERA auto-posting.
+10. ~~Imaging bridge~~ (done: per-patient imaging with FMX/BW mounts, viewer, compare, calibrated measuring, DICOM; bridge agent with signed launch tickets and export-folder upload; still to do: verify against real imaging software, compressed DICOM, CBCT, direct sensor capture, attach images to claims), eligibility, ERA auto-posting.
 
 ## 4. Things that need outside agreements before production
 
@@ -154,3 +154,4 @@ Status key: ✅ built · 🟡 partial · ⬜ not started
 - **Card processor** — merchant agreement.
 - **HIPAA** — BAAs with hosting, SMS, email providers; risk assessment.
 - **SMS** — 10DLC registration for reminders.
+- **Imaging software** — each vendor documents its own bridge (command line or patient file); confirm with the vendor and test on a real operatory PC before go-live.

@@ -7,6 +7,9 @@ import { npiFrom9 } from "../lib/claim-check";
 import { createHash } from "node:crypto";
 import { emptyChart, type PerioTeeth } from "../lib/perio";
 import { ensureRecallDefaults, syncRecalls } from "./recall-setup";
+import { storeImage } from "./image-store";
+import { demoFilm, demoPano } from "./demo-xray";
+import { MOUNT_TEMPLATES } from "../lib/mounts";
 
 /*
  * Demo practice. Runs once, when the database has no practices.
@@ -396,6 +399,7 @@ export async function seedDemoExtras(db: AnyDb): Promise<void> {
   const P = practice.id;
   await seedClinical(db, P, todayISO(practice.timezone));
   await seedRecall(db, P, todayISO(practice.timezone));
+  await seedImaging(db, P, todayISO(practice.timezone));
 
   // 0) billing office history: everything received before yesterday was deposited that day
   if (!practice.statementMessage) {
@@ -633,4 +637,34 @@ async function seedRecall(db: AnyDb, P: number, today: string) {
       });
     }
   }
+}
+
+// ---------------------------------------------------------------- imaging demo data
+
+/** Synthetic X-rays (drawn, not real) for the two perio demo patients. Skipped in tests. */
+async function seedImaging(db: AnyDb, P: number, today: string) {
+  if (process.env.NODE_ENV === "test") return;
+  const [any] = await db.select({ id: s.images.id }).from(s.images).where(eq(s.images.practiceId, P)).limit(1);
+  if (any) return;
+  const [hyg] = await db.select().from(s.users).where(and(eq(s.users.practiceId, P), eq(s.users.email, "hygienist@demo.test")));
+  if (!hyg) return;
+  const pats = await db.select().from(s.patients).where(eq(s.patients.practiceId, P)).orderBy(asc(s.patients.id)).limit(12);
+  const adults = pats.filter((p) => p.birthDate && p.birthDate < addDays(today, -365 * 25));
+  const disease = adults[1];
+  const healthy = adults[0];
+  const base = { practiceId: P, source: "demo", createdBy: hyg.id, today };
+  let seed = 101;
+  const series = async (patientId: number, template: string, takenOn: string) => {
+    const [m] = await db.insert(s.imageMounts).values({ practiceId: P, patientId, template, takenOn, createdBy: hyg.id }).returning({ id: s.imageMounts.id });
+    for (const slot of MOUNT_TEMPLATES[template].slots) {
+      const bytes = await demoFilm(slot.teeth.map(Number), slot.kind === "bitewing" ? "bitewing" : "periapical", seed++);
+      await storeImage(db, { ...base, patientId, bytes: new Uint8Array(bytes), mountId: m.id, slot: slot.key });
+    }
+  };
+  if (disease) {
+    await series(disease.id, "bw4", addDays(today, -182));
+    await series(disease.id, "fmx18", addDays(today, -7));
+    await storeImage(db, { ...base, patientId: disease.id, bytes: new Uint8Array(await demoPano(seed++)), kind: "pano", takenOn: addDays(today, -7), description: "Demo image (drawn, not a real radiograph)" });
+  }
+  if (healthy) await series(healthy.id, "bw4", addDays(today, -7));
 }

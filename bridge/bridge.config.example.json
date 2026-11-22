@@ -1,0 +1,15 @@
+{
+  "server": "https://your-toothfairy-address",
+  "token": "tfb_paste-the-token-from-Practice-Imaging-computers",
+  "port": 47123,
+  "sessionMinutes": 240,
+  "launch": {
+    "program": "C:\\Path\\To\\ImagingSoftware.exe",
+    "args": ["{chartNo}", "{lastName}", "{firstName}", "{birthDate:YYYYMMDD}"],
+    "patientFile": null
+  },
+  "watch": [
+    { "folder": "C:\\ImagingExport\\Intraoral", "kind": "periapical" },
+    { "folder": "C:\\ImagingExport\\Pano", "kind": "pano" }
+  ]
+}

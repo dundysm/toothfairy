@@ -781,3 +781,76 @@ export const importLinks = pgTable(
   },
   (t) => [index("import_links_batch").on(t.batchId), index("import_links_lookup").on(t.practiceId, t.entity, t.externalId)],
 );
+
+// ---------------------------------------------------------------- imaging
+
+export const imageKind = pgEnum("image_kind", ["bitewing", "periapical", "pano", "ceph", "cbct", "intraoral_photo", "extraoral_photo", "scan", "other"]);
+
+/** A layout of images taken together, e.g. a full-mouth series (see src/lib/mounts.ts). */
+export const imageMounts = pgTable(
+  "image_mounts",
+  {
+    id: serial("id").primaryKey(),
+    practiceId: integer("practice_id").notNull().references(() => practices.id),
+    patientId: integer("patient_id").notNull().references(() => patients.id),
+    template: text("template").notNull(), // fmx18, bw4, bw2, photos
+    takenOn: date("taken_on").notNull(),
+    note: text("note"),
+    createdBy: integer("created_by").references(() => users.id),
+    createdAt: createdAt(),
+  },
+  (t) => [index("image_mounts_patient").on(t.patientId)],
+);
+
+/**
+ * One X-ray or photo. Files live in the image store (src/server/image-store.ts)
+ * under random keys; the original is kept as received (DICOM included) next to
+ * a viewing preview and a thumbnail. Images are part of the clinical record:
+ * they're archived (with a reason), never deleted.
+ */
+export const images = pgTable(
+  "images",
+  {
+    id: serial("id").primaryKey(),
+    practiceId: integer("practice_id").notNull().references(() => practices.id),
+    patientId: integer("patient_id").notNull().references(() => patients.id),
+    kind: imageKind("kind").notNull(),
+    teeth: jsonb("teeth").$type<string[]>().notNull().default([]),
+    takenOn: date("taken_on").notNull(),
+    description: text("description"),
+    mountId: integer("mount_id").references(() => imageMounts.id),
+    slot: text("slot"), // position in the mount template
+    format: text("format").notNull(), // jpeg, png, tiff, webp, dicom
+    width: integer("width").notNull(),
+    height: integer("height").notNull(),
+    sizeBytes: integer("size_bytes").notNull(),
+    sha256: text("sha256").notNull(),
+    storageKey: text("storage_key").notNull(),
+    mmPerPixel: text("mm_per_pixel"), // from DICOM pixel spacing, for measuring (string to keep precision)
+    dicom: jsonb("dicom").$type<Record<string, string>>(), // selected DICOM header fields
+    source: text("source").notNull().default("upload"), // upload | bridge:<computer name>
+    createdBy: integer("created_by").references(() => users.id),
+    createdAt: createdAt(),
+    archivedAt: timestamp("archived_at", { withTimezone: true }),
+    archivedBy: integer("archived_by").references(() => users.id),
+    archiveReason: text("archive_reason"),
+  },
+  (t) => [index("images_patient").on(t.patientId), index("images_mount").on(t.mountId)],
+);
+
+/**
+ * An operatory computer running the imaging bridge agent (bridge/). The agent
+ * holds a random token; only its SHA-256 is stored. The hash doubles as the
+ * key that signs launch tickets, so a web page can't make the agent open
+ * imaging software without Toothfairy's say-so.
+ */
+export const bridgeDevices = pgTable("bridge_devices", {
+  id: serial("id").primaryKey(),
+  practiceId: integer("practice_id").notNull().references(() => practices.id),
+  name: text("name").notNull(),
+  tokenHash: text("token_hash").notNull(),
+  createdBy: integer("created_by").references(() => users.id),
+  createdAt: createdAt(),
+  lastSeenAt: timestamp("last_seen_at", { withTimezone: true }),
+  revokedAt: timestamp("revoked_at", { withTimezone: true }),
+});

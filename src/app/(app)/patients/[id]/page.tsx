@@ -33,10 +33,13 @@ import { listRecallTypes, listReminderRules, patientCommunications, patientRecal
 import { isDevOutbox } from "@/jobs/transport";
 import { daysUntil } from "@/lib/recall";
 import { RecallPanel } from "./recall-panel";
+import { patientImaging } from "@/server/imaging";
+import { ImagingTab } from "./imaging-tab";
 
 const TABS = [
   { key: "chart", label: "Chart" },
   { key: "perio", label: "Perio" },
+  { key: "imaging", label: "Imaging" },
   { key: "notes", label: "Clinical notes" },
   { key: "plans", label: "Treatment plans" },
   { key: "ledger", label: "Ledger" },
@@ -129,12 +132,12 @@ async function PatientView({ params, searchParams }: Pick<Props, "params" | "sea
             {patient.allergies && <span className="rounded-md bg-warn-soft px-2.5 py-1 text-xs font-semibold text-warn">Allergy: {patient.allergies}</span>}
           </div>
         )}
-        <nav className="mt-3 flex gap-1">
+        <nav className="mt-3 -mb-px flex gap-1 overflow-x-auto">
           {TABS.map((t) => (
             <Link
               key={t.key}
               href={`/patients/${patient.id}?tab=${t.key}`}
-              className={`border-b-2 px-3 py-2 text-[13px] font-medium ${tab === t.key ? "border-accent text-accent" : "border-transparent text-muted hover:text-ink"}`}
+              className={`shrink-0 border-b-2 px-3 py-2 text-[13px] font-medium whitespace-nowrap ${tab === t.key ? "border-accent text-accent" : "border-transparent text-muted hover:text-ink"}`}
             >
               {t.label}
             </Link>
@@ -158,7 +161,8 @@ async function PatientView({ params, searchParams }: Pick<Props, "params" | "sea
           />
         )}
 
-        {(tab === "perio" || tab === "notes") && !ctx.can("chart.view") && <NoAccess role={ctx.user.role} what="the clinical record" />}
+        {tab === "imaging" && ctx.can("chart.view") && <ImagingTab key={patient.id} patientId={patient.id} data={await patientImaging(ctx, patient.id)} canEdit={ctx.can("chart.edit")} today={ctx.today} />}
+        {(tab === "perio" || tab === "notes" || tab === "imaging") && !ctx.can("chart.view") && <NoAccess role={ctx.user.role} what="the clinical record" />}
         {tab === "perio" && ctx.can("chart.view") && (
           <PerioTab
             key={patient.id}
