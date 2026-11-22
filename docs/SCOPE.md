@@ -18,7 +18,7 @@ Status key: ✅ built · 🟡 partial · ⬜ not started
 |---|---|
 | Practice, locations (multi-office), operatories (chairs) | 🟡 |
 | Providers (dentists, hygienists), staff users, roles & permissions | ✅ |
-| Office hours (with lunch), closed dates ✅ · provider schedules ⬜ | 🟡 |
+| Office hours (with lunch), closed dates, provider schedules (own weekly hours, usual chair, time off) | ✅ |
 | Procedure code library (CDT, licensed separately — see §4) + practice fee schedules (UCR, PPO, cash) | 🟡 |
 | Insurance carriers, plans, employers, coverage tables, PPO fee schedules | ✅ |
 | Practice-defined lists: appointment types, referral sources, adjustment types, payment types, recall types | 🟡 |
@@ -39,7 +39,7 @@ Status key: ✅ built · 🟡 partial · ⬜ not started
 |---|---|
 | Day view by operatory, 10/15-min slots | ✅ |
 | Book / move / cancel / mark broken; appointment status flow (scheduled → confirmed → arrived → seated → complete) | 🟡 |
-| Week view, provider view, multi-location | ⬜ |
+| Week view (everyone, one provider or one chair), provider hours and time off shown, multi-location ⬜ | 🟡 |
 | Find next available slot (online booking ✅; staff-side search ⬜) | 🟡 |
 | ASAP list / short-call list, unscheduled treatment list | ⬜ |
 | Recall (continuing care) — types, due dates from history, recall list, contact log, book from list | ✅ |
@@ -139,7 +139,7 @@ Status key: ✅ built · 🟡 partial · ⬜ not started
 4. ~~Claims~~ (done: create, check, print, 837D, EOB posting, secondary, pre-auth; still to do: clearinghouse transmission, 835 ERA import, corrected claims, attachments).
 5. ~~Payments, statements, day sheet / end of day~~ (done: family split payments, receipts, voids, refunds, deposits, printed statement runs, day sheet with A/R proof, closing days; still to do: card processor, emailed/texted statements with pay links, payment plans, finance charges, collections).
 6. ~~Perio chart, clinical notes with templates~~ (done: keyboard perio entry along the probing path, attachment graph, exam-to-exam comparison, finalize, print; notes with prompt templates, sign-to-lock with content hash, signed addenda; still to do: documents/attachments, voice perio entry, auto-lock of unsigned notes, medical history forms).
-7. ~~Recall system, reminders~~ (done: recall types + list + contact log, booking from recall, automatic appointment/recall reminders with confirm links, templates, quiet hours, consent; still to do: connect a real SMS + email provider, two-way texting / inbound replies, staff-side find-next-opening). ~~Intake forms~~ (done: patient forms with birth-date-checked links, tablet mode, signatures with content hash, review of changes, apply to chart, versioned form editor, sent with online bookings; still to do: insurance card photo upload, forms in other languages, a locked-down kiosk mode). ~~Online booking~~ (done: public booking page, visit types, office hours, approval mode, cancel links, chart matching; still to do: provider schedules, deposits/card on file, booking for family members in one go).
+7. ~~Recall system, reminders~~ (done: recall types + list + contact log, booking from recall, automatic appointment/recall reminders with confirm links, templates, quiet hours, consent; still to do: connect a real SMS + email provider, two-way texting / inbound replies, staff-side find-next-opening). ~~Intake forms~~ (done: patient forms with birth-date-checked links, tablet mode, signatures with content hash, review of changes, apply to chart, versioned form editor, sent with online bookings; still to do: insurance card photo upload, forms in other languages, a locked-down kiosk mode). ~~Online booking~~ (done: public booking page, visit types, office hours, approval mode, cancel links, chart matching; still to do: deposits/card on file, booking for family members in one go).
 8. Reports.
 9. ~~Migration tools (Dentrix first)~~ (done: CSV import of patients/families, providers, insurance, fees, chart history, appointments, ledger history or balance forward, recall, notes; column mapping, dry-run check, one-transaction import, undo, reconciliation against Dentrix totals; still to do: test with a real Dentrix export, outstanding claims, perio charts, images and documents, other systems).
 10. ~~Imaging bridge~~ (done: per-patient imaging with FMX/BW mounts, viewer, compare, calibrated measuring, DICOM; bridge agent with signed launch tickets and export-folder upload; still to do: verify against real imaging software, compressed DICOM, CBCT, direct sensor capture, attach images to claims), eligibility, ERA auto-posting.

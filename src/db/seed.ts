@@ -1,4 +1,4 @@
-import { and, asc, count, eq, inArray, isNull, lt, sql } from "drizzle-orm";
+import { and, asc, count, eq, gte, inArray, isNull, lt, sql } from "drizzle-orm";
 import type { PgDatabase } from "drizzle-orm/pg-core";
 import * as s from "./schema";
 import { addDays, todayISO } from "../lib/dates";
@@ -404,6 +404,7 @@ export async function seedDemoExtras(db: AnyDb): Promise<void> {
   await seedRecall(db, P, todayISO(practice.timezone));
   await seedImaging(db, P, todayISO(practice.timezone));
   await seedForms(db, P, todayISO(practice.timezone));
+  await seedProviderHours(db, P, todayISO(practice.timezone));
   // online booking on, with the standard visit types (first time only)
   if (!practice.bookingSlug) {
     await ensureBookingDefaults(db, P);
@@ -676,6 +677,45 @@ async function seedImaging(db: AnyDb, P: number, today: string) {
     await storeImage(db, { ...base, patientId: disease.id, bytes: new Uint8Array(await demoPano(seed++)), kind: "pano", takenOn: addDays(today, -7), description: "Demo image (drawn, not a real radiograph)" });
   }
   if (healthy) await series(healthy.id, "bw4", addDays(today, -7));
+}
+
+// ---------------------------------------------------------------- provider schedules demo data
+
+/**
+ * Usual chairs, a few personal schedules and some time off. First run only
+ * (skipped once any provider has a usual chair).
+ */
+async function seedProviderHours(db: AnyDb, P: number, today: string) {
+  const provs = await db.select().from(s.providers).where(eq(s.providers.practiceId, P));
+  if (!provs.length || provs.some((p) => p.defaultOperatoryId != null)) return;
+  const ops = await db.select().from(s.operatories).where(eq(s.operatories.practiceId, P));
+  const op = (name: string) => ops.find((o) => o.name === name)?.id ?? null;
+  const by = (abbr: string) => provs.find((p) => p.abbr === abbr);
+  for (const [abbr, chair] of [["DDS1", "Op 1"], ["DDS2", "Op 2"], ["HYG1", "Hyg 1"], ["HYG2", "Hyg 2"]] as const) {
+    const p = by(abbr);
+    if (p) await db.update(s.providers).set({ defaultOperatoryId: op(chair) }).where(eq(s.providers.id, p.id));
+  }
+  const day = [{ start: 480, end: 720 }, { start: 780, end: 1020 }];
+  const future = await db.select({ providerId: s.appointments.providerId, date: s.appointments.date, startMin: s.appointments.startMin }).from(s.appointments).where(and(eq(s.appointments.practiceId, P), gte(s.appointments.date, today))).orderBy(asc(s.appointments.date), asc(s.appointments.startMin));
+  const bookedOn = (id: number, dow: number) => future.some((a) => a.providerId === id && new Date(a.date + "T12:00:00Z").getUTCDay() === dow);
+  // Dr. Whitaker: Monday to Thursday (Fridays off) unless already booked on a Friday
+  const dds2 = by("DDS2");
+  if (dds2 && !bookedOn(dds2.id, 5)) await db.update(s.providers).set({ hours: { "0": [], "1": day, "2": day, "3": day, "4": day, "5": [], "6": [] } }).where(eq(s.providers.id, dds2.id));
+  const hyg2 = by("HYG2");
+  // time off: a vacation, a course, and one that clashes with a booked visit (shows the warning)
+  const weekday = (from: number) => {
+    let d = addDays(today, from);
+    while ([0, 6].includes(new Date(d + "T12:00:00Z").getUTCDay())) d = addDays(d, 1);
+    return d;
+  };
+  const rows: (typeof s.providerTimeOff.$inferInsert)[] = [];
+  if (hyg2) rows.push({ practiceId: P, providerId: hyg2.id, startDate: weekday(15), endDate: addDays(weekday(15), 4), reason: "Vacation" });
+  const dds1 = by("DDS1");
+  if (dds1) rows.push({ practiceId: P, providerId: dds1.id, startDate: weekday(10), endDate: weekday(10), startMin: 780, endMin: 1020, reason: "CE course" });
+  const hyg1 = by("HYG1");
+  const clash = hyg1 && future.find((a) => a.providerId === hyg1.id && a.date > today && a.startMin >= 840);
+  if (hyg1 && clash) rows.push({ practiceId: P, providerId: hyg1.id, startDate: clash.date, endDate: clash.date, startMin: clash.startMin, endMin: clash.startMin + 60, reason: "Doctor's appointment" });
+  if (rows.length) await db.insert(s.providerTimeOff).values(rows);
 }
 
 // ---------------------------------------------------------------- patient forms demo data

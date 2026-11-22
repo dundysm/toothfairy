@@ -45,6 +45,10 @@ export function cleanHours(h: WeekHours): WeekHours {
 }
 
 export type Busy = { operatoryId: number; providerId: number; date: string; startMin: number; durationMin: number };
+
+export type TimeOff = { providerId: number; startDate: string; endDate: string; startMin: number | null; endMin: number | null; reason: string | null };
+/** A provider's week and time off. defaultOperatoryId is the chair they usually work in. */
+export type ProviderAvail = { hours: WeekHours; off: TimeOff[]; defaultOperatoryId?: number | null };
 export type Slot = { startMin: number; operatoryId: number; providerId: number };
 export type DaySlots = { date: string; slots: Slot[] };
 
@@ -66,6 +70,7 @@ export function findSlots(opts: {
   providerIds: number[];
   busy: Busy[];
   earliest: { date: string; minutes: number };
+  providers?: Record<number, ProviderAvail>; // when given, providers must be working (hours, time off)
 }): DaySlots[] {
   const out: DaySlots[] = [];
   if (!opts.operatoryIds.length || !opts.providerIds.length || opts.durationMin <= 0) return out;
@@ -84,9 +89,13 @@ export function findSlots(opts: {
         if (date === opts.earliest.date && t < opts.earliest.minutes) continue;
         const end = t + opts.durationMin;
         const clash = busy.filter((b) => overlaps(t, end, b.startMin, b.startMin + b.durationMin));
-        const op = opts.operatoryIds.find((o) => !clash.some((b) => b.operatoryId === o));
-        const prov = opts.providerIds.find((p) => !clash.some((b) => b.providerId === p));
-        if (op != null && prov != null) slots.push({ startMin: t, operatoryId: op, providerId: prov });
+        const freeOps = opts.operatoryIds.filter((o) => !clash.some((b) => b.operatoryId === o));
+        if (!freeOps.length) continue;
+        const prov = opts.providerIds.find((p) => !clash.some((b) => b.providerId === p) && (!opts.providers?.[p] || providerAvailable(opts.providers[p], date, t, end).ok));
+        if (prov == null) continue;
+        const preferred = opts.providers?.[prov]?.defaultOperatoryId;
+        const op = preferred != null && freeOps.includes(preferred) ? preferred : freeOps[0];
+        slots.push({ startMin: t, operatoryId: op, providerId: prov });
       }
     }
     if (slots.length) out.push({ date, slots });
@@ -119,4 +128,80 @@ export function matchPatient(cands: Candidate[], p: { firstName: string; lastNam
   const narrowed = hits.filter((c) => (p.phone && digits(c.phone) && digits(c.phone) === digits(p.phone)) || (p.email && c.email && c.email.toLowerCase() === p.email.toLowerCase()));
   if (narrowed.length === 1) return { kind: "one", id: narrowed[0].id };
   return { kind: "many", ids: hits.map((h) => h.id) };
+}
+
+// ---------------------------------------------------------------- provider schedules
+
+/** Is the provider working for the whole of [start, end) on this date? */
+export function providerAvailable(a: ProviderAvail, date: string, start: number, end: number): { ok: true } | { ok: false; reason: string } {
+  const off = a.off.find((o) => o.startDate <= date && date <= o.endDate && (o.startMin == null || o.endMin == null || overlaps(start, end, o.startMin, o.endMin)));
+  if (off) return { ok: false, reason: off.reason ? `off (${off.reason})` : "off" };
+  const ivs = a.hours[String(dayOfWeek(date))] ?? [];
+  if (!ivs.some((iv) => iv.start <= start && end <= iv.end)) return { ok: false, reason: ivs.length ? "outside their hours" : "not working that day" };
+  return { ok: true };
+}
+
+/**
+ * Is an existing appointment booked when its provider isn't working? Looser
+ * than providerAvailable: running a little into lunch or past closing isn't
+ * flagged, starting outside their hours or overlapping time off is.
+ */
+export function bookedConflict(a: ProviderAvail, date: string, start: number, end: number): string | null {
+  const off = a.off.find((o) => o.startDate <= date && date <= o.endDate && (o.startMin == null || o.endMin == null || overlaps(start, end, o.startMin, o.endMin)));
+  if (off) return off.reason ? `off (${off.reason})` : "off";
+  const ivs = a.hours[String(dayOfWeek(date))] ?? [];
+  if (!ivs.length) return "not working that day";
+  if (!ivs.some((iv) => iv.start <= start && start < iv.end)) return "outside their hours";
+  return null;
+}
+
+/** A provider's working time on one date, after time off. */
+export function workingOn(a: ProviderAvail, date: string): { intervals: Interval[]; off: TimeOff | null } {
+  let ivs = (a.hours[String(dayOfWeek(date))] ?? []).map((i) => ({ ...i }));
+  const offs = a.off.filter((o) => o.startDate <= date && date <= o.endDate);
+  const allDay = offs.find((o) => o.startMin == null || o.endMin == null);
+  if (allDay) return { intervals: [], off: allDay };
+  for (const o of offs) {
+    ivs = ivs.flatMap((iv) => {
+      if (!overlaps(iv.start, iv.end, o.startMin!, o.endMin!)) return [iv];
+      return [{ start: iv.start, end: o.startMin! }, { start: o.endMin!, end: iv.end }].filter((x) => x.end - x.start >= 5);
+    });
+  }
+  return { intervals: ivs, off: offs[0] ?? null };
+}
+
+/**
+ * Side-by-side lanes for overlapping appointments (calendar layout): each
+ * item gets a lane, and every item in an overlapping cluster knows how many
+ * lanes that cluster needs.
+ */
+export function packLanes<T extends { id: number; start: number; end: number }>(items: T[]): Map<number, { lane: number; lanes: number }> {
+  const out = new Map<number, { lane: number; lanes: number }>();
+  const sorted = [...items].sort((a, b) => a.start - b.start || b.end - a.end || a.id - b.id);
+  let cluster: { id: number; lane: number }[] = [];
+  let clusterEnd = -1;
+  let laneEnds: number[] = [];
+  const flush = () => {
+    const n = laneEnds.length;
+    for (const c of cluster) out.set(c.id, { lane: c.lane, lanes: n });
+    cluster = [];
+    laneEnds = [];
+  };
+  for (const it of sorted) {
+    if (it.start >= clusterEnd && cluster.length) flush();
+    let lane = laneEnds.findIndex((e) => e <= it.start);
+    if (lane < 0) {
+      lane = laneEnds.length;
+      laneEnds.push(it.end);
+    } else laneEnds[lane] = it.end;
+    cluster.push({ id: it.id, lane });
+    clusterEnd = Math.max(clusterEnd, it.end);
+  }
+  if (cluster.length) flush();
+  return out;
+}
+
+/** "8:00 AM–12:00 PM, 1:00–5:00 PM"-style summary, using minToLabel from dates. */
+export function intervalsLabel(ivs: Interval[], label: (m: number) => string) {
+  return ivs.map((i) => `${label(i.start)}–${label(i.end)}`).join(", ");
 }

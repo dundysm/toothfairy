@@ -121,4 +121,19 @@ describe("online booking", () => {
     const closed = await db.select().from(s.locations).where(and(eq(s.locations.practiceId, practice.id)));
     expect(closed[0].hours?.["1"]).toEqual([{ start: 480, end: 720 }, { start: 780, end: 1020 }]);
   });
+
+  it("only offers times the provider works: their own hours and time off", async () => {
+    const { db, practice, type, user } = await setup();
+    const np = type("Toothache or broken tooth"); // a dentist visit
+    const [dds] = await db.select().from(s.providers).where(eq(s.providers.abbr, "DDS1"));
+    // Dr. Reyes works mornings only on Mondays, and has Tuesday off for a course
+    await db.update(s.providers).set({ hours: { "1": [{ start: 480, end: 720 }], "2": [{ start: 480, end: 1020 }], "3": [{ start: 480, end: 1020 }] } }).where(eq(s.providers.id, dds.id));
+    await db.insert(s.providerTimeOff).values({ practiceId: practice.id, providerId: dds.id, startDate: "2026-11-24", endDate: "2026-11-24", reason: "CE course", createdBy: user.id });
+    const days = await availableSlots(db, practice, np, MONDAY, 3, SUNDAY_10AM);
+    const mon = days.find((d) => d.date === MONDAY)!;
+    expect(mon.slots.every((x) => x.startMin + np.minutes <= 720)).toBe(true);
+    expect(days.map((d) => d.date)).toEqual([MONDAY, "2026-11-25"]); // Tuesday is gone
+    // and the submit-time re-check refuses an afternoon time
+    await expect(createOnlineBooking(db, practice, { ...person, bookingTypeId: np.id, date: MONDAY, startMin: 840, saidNewPatient: true }, { now: SUNDAY_10AM, baseUrl: "http://t" })).rejects.toBeInstanceOf(BookingError);
+  });
 });

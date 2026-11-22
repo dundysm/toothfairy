@@ -10,6 +10,9 @@ import { APPT_STATUS, NEXT_STATUS } from "@/lib/status";
 import { BookDialog, type BookPatient } from "./book-dialog";
 import { decideOnlineBooking } from "@/app/booking-actions";
 import type { BookingSummary } from "@/server/booking";
+import { bookedConflict, cleanHours, DEFAULT_HOURS, dayOfWeek, workingOn, type ProviderAvail, type WeekHours } from "@/lib/availability";
+import { WeekGrid } from "./week-grid";
+import { reassignAppointment } from "@/app/schedule-actions";
 
 type Op = { id: number; name: string };
 export type Prov = { id: number; abbr: string; name: string; kind: string; color: string };
@@ -18,6 +21,11 @@ const ROW_PX = 16; // height of one slot
 
 export function ScheduleBoard(props: {
   date: string;
+  view: "day" | "week";
+  weekStart: string;
+  filter: string | null; // "prov:3" | "op:2" (week view)
+  avail: Record<number, ProviderAvail>;
+  office: { hours: WeekHours | null; closedDates: string[] };
   today: string;
   location: { name: string; opensMin: number; closesMin: number; slotMin: number };
   operatories: Op[];
@@ -31,11 +39,11 @@ export function ScheduleBoard(props: {
   toReview: number;
   bookFor: { patient: BookPatient; recallTypeId: number | null; recallName: string | null; minutes: number | null } | null;
 }) {
-  const { date, today, location, operatories, providers, appointments, canEdit, recallTypes, reminders, timezone, bookFor, online, toReview } = props;
+  const { date, view, weekStart, avail, today, location, operatories, providers, appointments, canEdit, recallTypes, reminders, timezone, bookFor, online, toReview } = props;
   const router = useRouter();
   const [pending, start] = useTransition();
   const [selectedId, setSelectedId] = useState<number | null>(null);
-  const [booking, setBooking] = useState<{ operatoryId: number; startMin: number } | null>(null);
+  const [booking, setBooking] = useState<{ date: string; operatoryId: number; startMin: number; providerId?: number } | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [dragId, setDragId] = useState<number | null>(null);
 
@@ -59,19 +67,54 @@ export function ScheduleBoard(props: {
     return c;
   }, [appointments]);
 
-  // keep the "booking for" banner while paging through days
+  // keep the "booking for" banner (and the week view's filter) while paging
   const bookQs = bookFor ? `&book=${bookFor.patient.id}${bookFor.recallTypeId ? `&recall=${bookFor.recallTypeId}` : ""}` : "";
-  const go = (d: string) => router.push(`/schedule?date=${d}${bookQs}`);
-  const endBooking = () => router.replace(`/schedule?date=${date}`);
+  const viewQs = (v: "day" | "week", f = props.filter) => (v === "week" ? `&view=week${f ? `&filter=${f}` : ""}` : "");
+  const go = (d: string, v = view, f = props.filter) => router.push(`/schedule?date=${d}${viewQs(v, f)}${bookQs}`);
+  const endBooking = () => router.replace(`/schedule?date=${date}${viewQs(view)}`);
 
-  function onDrop(operatoryId: number, startMin: number) {
+  const filter = useMemo(() => {
+    const m = /^(prov|op):(\d+)$/.exec(props.filter ?? "");
+    return m ? { kind: m[1] as "prov" | "op", id: Number(m[2]) } : null;
+  }, [props.filter]);
+  const officeHours = useMemo(() => cleanHours(props.office.hours ?? DEFAULT_HOURS), [props.office.hours]);
+  const weekDays = useMemo(() => {
+    const all = Array.from({ length: 7 }, (_, i) => addDays(weekStart, i));
+    // weekdays always; weekends only when someone works or is booked
+    return all.filter((d) => {
+      const dw = dayOfWeek(d);
+      if (dw !== 0 && dw !== 6) return true;
+      return (officeHours[String(dw)] ?? []).length > 0 || appointments.some((a) => a.date === d) || Object.values(avail).some((a) => (a.hours[String(dw)] ?? []).length > 0);
+    });
+  }, [weekStart, officeHours, appointments, avail]);
+
+  /** Why this appointment's provider shouldn't be working then, if they shouldn't. */
+  const conflict = (a: DayAppointment) => {
+    if (a.status === "cancelled" || a.status === "broken" || a.status === "complete") return null;
+    const pa = avail[a.providerId];
+    if (!pa) return null;
+    const r = bookedConflict(pa, a.date, a.startMin, a.startMin + a.durationMin);
+    return r ? `${a.providerAbbr} is ${r}` : null;
+  };
+
+  function onDrop(operatoryId: number, startMin: number, onDate = date) {
     if (dragId == null) return;
     const id = dragId;
     setDragId(null);
     start(async () => {
-      const r = await moveAppointment({ id, operatoryId, startMin, date });
+      const r = await moveAppointment({ id, operatoryId, startMin, date: onDate });
       setError(r.ok ? null : r.error);
     });
+  }
+
+  function onWeekSlot(d: string, startMin: number) {
+    if (filter?.kind === "op") return setBooking({ date: d, operatoryId: filter.id, startMin });
+    if (filter?.kind === "prov") {
+      const usual = avail[filter.id]?.defaultOperatoryId;
+      const op = operatories.find((o) => o.id === usual) ?? operatories[0];
+      return op && setBooking({ date: d, operatoryId: op.id, startMin, providerId: filter.id });
+    }
+    go(d, "day");
   }
 
   function changeStatus(id: number, status: string) {
@@ -88,15 +131,36 @@ export function ScheduleBoard(props: {
       {/* header */}
       <header className="flex flex-wrap items-center gap-3 border-b border-line bg-panel px-5 py-3">
         <div className="mr-2">
-          <h1 className="text-[17px] font-semibold tracking-tight">{dow}, {formatDate(date)}</h1>
+          <h1 className="text-[17px] font-semibold tracking-tight">
+            {view === "week" ? `Week of ${formatDate(weekStart, { month: "short", day: "numeric", year: undefined })} – ${formatDate(addDays(weekStart, 6), { month: "short", day: "numeric", year: "numeric" })}` : `${dow}, ${formatDate(date)}`}
+          </h1>
           <p className="text-xs text-muted">{location.name} · {appointments.length} appointments</p>
         </div>
         <div className="flex items-center gap-1">
-          <button className="btn btn-sm" onClick={() => go(addDays(date, -1))} aria-label="Previous day">←</button>
-          <button className="btn btn-sm" onClick={() => go(today)} disabled={date === today}>Today</button>
-          <button className="btn btn-sm" onClick={() => go(addDays(date, 1))} aria-label="Next day">→</button>
+          <button className="btn btn-sm" onClick={() => go(addDays(date, view === "week" ? -7 : -1))} aria-label={view === "week" ? "Previous week" : "Previous day"}>←</button>
+          <button className="btn btn-sm" onClick={() => go(today)} disabled={view === "week" ? today >= weekStart && today <= addDays(weekStart, 6) : date === today}>Today</button>
+          <button className="btn btn-sm" onClick={() => go(addDays(date, view === "week" ? 7 : 1))} aria-label={view === "week" ? "Next week" : "Next day"}>→</button>
           <input type="date" className="input ml-1 w-36 py-1" value={date} onChange={(e) => e.target.value && go(e.target.value)} />
         </div>
+        <div className="flex overflow-hidden rounded-md border border-line text-[12px]" role="group" aria-label="View">
+          {(["day", "week"] as const).map((v) => (
+            <button key={v} className={`px-2.5 py-1 ${view === v ? "bg-accent text-white" : "bg-panel hover:bg-bg"}`} aria-pressed={view === v} onClick={() => go(date, v)}>
+              {v === "day" ? "Day" : "Week"}
+            </button>
+          ))}
+        </div>
+        {view === "week" && (
+          <select className="input w-48 py-1 text-[12px]" value={props.filter ?? ""} onChange={(e) => go(date, "week", e.target.value || null)} aria-label="Show">
+            <option value="">Everyone, all chairs</option>
+            <optgroup label="Provider">
+              {providers.map((p) => <option key={p.id} value={`prov:${p.id}`}>{p.abbr} · {p.name}</option>)}
+            </optgroup>
+            <optgroup label="Chair">
+              {operatories.map((o) => <option key={o.id} value={`op:${o.id}`}>{o.name}</option>)}
+            </optgroup>
+          </select>
+        )}
+        <Link href="/schedule/hours" className="text-[12px] text-muted hover:text-ink hover:underline">Hours &amp; time off</Link>
         <div className="ml-auto flex flex-wrap items-center gap-1.5">
           {toReview > 0 && (
             <Link href="/schedule/online" className="chip bg-warn-soft text-warn hover:underline">{toReview} online booking{toReview === 1 ? "" : "s"} to review</Link>
@@ -108,6 +172,31 @@ export function ScheduleBoard(props: {
             ))}
         </div>
       </header>
+
+      {view === "day" && (
+        <div className="flex flex-wrap items-center gap-x-4 gap-y-1 border-b border-line bg-panel px-5 py-1.5 text-[11.5px]">
+          <span className="font-medium text-muted">{date === today ? "Today&apos;s providers" : "Providers"}</span>
+          {providers.map((p) => {
+            const a = avail[p.id];
+            const w = a ? workingOn(a, date) : null;
+            const ivs = w?.intervals ?? [];
+            return (
+              <span key={p.id} className="inline-flex items-center gap-1.5" title={p.name}>
+                <span className="h-2.5 w-2.5 rounded-full" style={{ background: p.color }} />
+                <span className="font-medium">{p.abbr}</span>
+                {!ivs.length ? (
+                  <span className={w?.off ? "text-warn" : "text-muted"}>{w?.off ? `off${w.off.reason ? ` · ${w.off.reason}` : ""}` : "not working"}</span>
+                ) : (
+                  <span className="text-muted">
+                    {minToLabel(ivs[0].start)}–{minToLabel(ivs[ivs.length - 1].end)}
+                    {w?.off && <span className="text-warn"> · {w.off.reason ?? "part off"} {minToLabel(w.off.startMin ?? 0)}–{minToLabel(w.off.endMin ?? 0)}</span>}
+                  </span>
+                )}
+              </span>
+            );
+          })}
+        </div>
+      )}
 
       {bookFor && (
         <div className="mx-5 mt-3 flex flex-wrap items-center gap-2 rounded-md border border-accent/30 bg-accent-soft px-3 py-2 text-[13px] text-accent">
@@ -128,6 +217,31 @@ export function ScheduleBoard(props: {
       <div className="flex min-h-0 flex-1">
         {/* grid */}
         <div className={`min-w-0 flex-1 overflow-auto p-4 ${pending ? "opacity-70" : ""}`}>
+          {view === "week" ? (
+            <WeekGrid
+              days={weekDays}
+              today={today}
+              appointments={appointments}
+              opensMin={opensMin}
+              closesMin={closesMin}
+              slotMin={slotMin}
+              office={{ hours: officeHours, closedDates: props.office.closedDates }}
+              filter={filter}
+              avail={avail}
+              providers={providers}
+              selectedId={selectedId}
+              dragId={dragId}
+              canEdit={canEdit}
+              conflict={conflict}
+              onSelect={setSelectedId}
+              onDragStart={setDragId}
+              onDrop={(d, m) => {
+                const a = appointments.find((x) => x.id === dragId);
+                if (a) onDrop(a.operatoryId, m, d);
+              }}
+              onSlot={onWeekSlot}
+            />
+          ) : (
           <div className="card overflow-hidden">
             <div className="grid" style={{ gridTemplateColumns: `64px repeat(${operatories.length}, minmax(150px, 1fr))` }}>
               {/* column heads */}
@@ -155,7 +269,7 @@ export function ScheduleBoard(props: {
                       key={m}
                       style={{ height: ROW_PX }}
                       className={`${canEdit ? "cursor-pointer hover:bg-accent-soft" : ""} ${m % 60 === 0 ? "border-t border-line" : m % 30 === 0 ? "border-t border-dashed border-line/70" : ""}`}
-                      onClick={() => canEdit && setBooking({ operatoryId: op.id, startMin: m })}
+                      onClick={() => canEdit && setBooking({ date, operatoryId: op.id, startMin: m })}
                       onDragOver={(e) => e.preventDefault()}
                       onDrop={() => onDrop(op.id, m)}
                       title={`Book ${op.name} at ${minToLabel(m)}`}
@@ -180,6 +294,7 @@ export function ScheduleBoard(props: {
                       >
                         <div className="px-1.5 py-0.5 text-[11px] leading-tight">
                           <div className="flex items-center gap-1 font-semibold text-ink">
+                            {conflict(a) && <span className="text-warn" title={conflict(a)!}>⚠</span>}
                             {a.medicalAlerts && <span className="text-danger" title={a.medicalAlerts}>⚕</span>}
                             <span className={`truncate ${a.status === "broken" ? "line-through" : ""}`}>{a.patientName}</span>
                             {a.source === "online" && <span className={`ml-auto shrink-0 rounded px-1 text-[9px] font-semibold ${a.pendingApproval ? "bg-warn text-white" : "bg-accent-soft text-accent"}`} title={a.pendingApproval ? "Online request: waiting for approval" : "Booked online"}>{a.pendingApproval ? "REQUEST" : "ONLINE"}</span>}
@@ -203,7 +318,16 @@ export function ScheduleBoard(props: {
               ))}
             </div>
           </div>
-          <p className="mt-2 text-xs text-muted">{canEdit ? "Click an empty slot to book. Drag an appointment to move it." : "View only — your role can't change the schedule."}</p>
+          )}
+          <p className="mt-2 text-xs text-muted">
+            {!canEdit
+              ? "View only — your role can't change the schedule."
+              : view === "week"
+                ? filter
+                  ? "Click a time to book. Drag an appointment to another day or time (same chair)."
+                  : "Click a time to open that day. Pick a provider or chair above to book from the week."
+                : "Click an empty slot to book. Drag an appointment to move it."}
+          </p>
         </div>
 
         {/* side panel */}
@@ -221,13 +345,41 @@ export function ScheduleBoard(props: {
             {selected.medicalAlerts && (
               <div className="mt-3 rounded-md bg-danger-soft px-2.5 py-1.5 text-xs font-medium text-danger">⚕ {selected.medicalAlerts}</div>
             )}
+            {conflict(selected) && (
+              <div className="mt-3 rounded-md bg-warn-soft px-2.5 py-1.5 text-xs font-medium text-warn">⚠ {conflict(selected)} — move this visit or pick another provider below.</div>
+            )}
             <dl className="mt-4 grid grid-cols-[90px_1fr] gap-y-1.5 text-[13px]">
+              {view === "week" && (<><dt className="text-muted">Date</dt><dd><Link className="hover:underline" href={`/schedule?date=${selected.date}`}>{formatDate(selected.date)}</Link></dd></>)}
               <dt className="text-muted">Time</dt>
               <dd>{minToLabel(selected.startMin)} – {minToLabel(selected.startMin + selected.durationMin)}</dd>
               <dt className="text-muted">Chair</dt>
               <dd>{operatories.find((o) => o.id === selected.operatoryId)?.name}</dd>
               <dt className="text-muted">Provider</dt>
-              <dd>{providers.find((p) => p.id === selected.providerId)?.name}</dd>
+              <dd>
+                {canEdit ? (
+                  <select
+                    className="input py-0.5 text-[13px]"
+                    value={selected.providerId}
+                    disabled={pending}
+                    aria-label="Provider"
+                    onChange={(e) => {
+                      const pid = Number(e.target.value);
+                      start(async () => {
+                        const r = await reassignAppointment(selected.id, pid);
+                        setError(r.ok ? null : r.error);
+                      });
+                    }}
+                  >
+                    {providers.map((p) => {
+                      const a = avail[p.id];
+                      const why = a ? bookedConflict(a, selected.date, selected.startMin, selected.startMin + selected.durationMin) : null;
+                      return <option key={p.id} value={p.id}>{p.name}{why ? ` — ${why}` : ""}</option>;
+                    })}
+                  </select>
+                ) : (
+                  providers.find((p) => p.id === selected.providerId)?.name
+                )}
+              </dd>
               <dt className="text-muted">Reason</dt>
               <dd>{selected.reason ?? "—"}</dd>
               <dt className="text-muted">Status</dt>
@@ -277,8 +429,11 @@ export function ScheduleBoard(props: {
 
       {booking && (
         <BookDialog
-          date={date}
+          date={booking.date}
           operatory={operatories.find((o) => o.id === booking.operatoryId)!}
+          operatories={operatories}
+          avail={avail}
+          defaultProviderId={booking.providerId}
           startMin={booking.startMin}
           slotMin={slotMin}
           opensMin={opensMin}

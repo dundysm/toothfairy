@@ -4,6 +4,7 @@ import { useEffect, useRef, useState, useTransition } from "react";
 import { bookAppointment, findPatients } from "@/app/actions";
 import { recallOptionsFor, type RecallOption } from "@/app/recall-actions";
 import { formatDate, minToLabel } from "@/lib/dates";
+import { providerAvailable, workingOn, type ProviderAvail } from "@/lib/availability";
 import type { Prov } from "./schedule-board";
 
 type Hit = Awaited<ReturnType<typeof findPatients>>[number];
@@ -20,6 +21,9 @@ function reasonFor(opts: RecallOption[], typeId: number | null, date: string) {
 export function BookDialog(props: {
   date: string;
   operatory: { id: number; name: string };
+  operatories?: { id: number; name: string }[];
+  avail?: Record<number, ProviderAvail>;
+  defaultProviderId?: number;
   startMin: number;
   slotMin: number;
   opensMin: number;
@@ -31,13 +35,22 @@ export function BookDialog(props: {
   onBooked?: () => void;
 }) {
   const { date, operatory, slotMin, opensMin, closesMin, providers, recallTypes, preset, onClose } = props;
+  const avail = props.avail ?? {};
   const isHyg = /hyg/i.test(operatory.name);
-  const defaultProv = providers.find((p) => p.kind === (isHyg ? "hygienist" : "dentist")) ?? providers[0];
+  const free = (id: number, from: number, len: number) => !avail[id] || providerAvailable(avail[id], date, from, from + len).ok;
+  // whoever usually works this chair and is in; else someone of the right kind who is in
+  const defaultProv =
+    providers.find((p) => p.id === props.defaultProviderId) ??
+    providers.find((p) => avail[p.id]?.defaultOperatoryId === operatory.id && free(p.id, props.startMin, slotMin)) ??
+    providers.find((p) => p.kind === (isHyg ? "hygienist" : "dentist") && free(p.id, props.startMin, slotMin)) ??
+    providers.find((p) => p.kind === (isHyg ? "hygienist" : "dentist")) ??
+    providers[0];
 
   const [q, setQ] = useState("");
   const [hits, setHits] = useState<Hit[]>([]);
   const [patient, setPatient] = useState<BookPatient | null>(preset?.patient ?? null);
   const [providerId, setProviderId] = useState(defaultProv?.id ?? 0);
+  const [operatoryId, setOperatoryId] = useState(operatory.id);
   const [startMin, setStartMin] = useState(props.startMin);
   const [durationMin, setDurationMin] = useState(isHyg ? 60 : 30);
   const [reason, setReason] = useState(isHyg && !preset ? "Recall: exam, prophy, BWX" : "");
@@ -104,7 +117,7 @@ export function BookDialog(props: {
     e.preventDefault();
     if (!patient) return setError("Pick a patient");
     start(async () => {
-      const r = await bookAppointment({ patientId: patient.id, operatoryId: operatory.id, providerId, date, startMin, durationMin, reason, recallTypeId });
+      const r = await bookAppointment({ patientId: patient.id, operatoryId, providerId, date, startMin, durationMin, reason, recallTypeId });
       if (r.ok) {
         props.onBooked?.();
         onClose();
@@ -113,11 +126,19 @@ export function BookDialog(props: {
   }
 
   const chosen = options.find((o) => o.typeId === recallTypeId);
+  const provCheck = avail[providerId] ? providerAvailable(avail[providerId], date, startMin, startMin + durationMin) : ({ ok: true } as const);
+  const dayNote = (id: number) => {
+    if (!avail[id]) return "";
+    const w = workingOn(avail[id], date);
+    if (!w.intervals.length) return w.off ? ` — off${w.off.reason ? ` (${w.off.reason})` : ""}` : " — not working";
+    return w.off ? " — part day off" : "";
+  };
+  const chairs = props.operatories ?? [operatory];
   return (
     <div className="fixed inset-0 z-50 flex items-start justify-center bg-black/30 pt-24" onMouseDown={onClose}>
       <form onSubmit={submit} onMouseDown={(e) => e.stopPropagation()} className="card w-[460px] p-5 shadow-xl">
         <h2 className="text-[15px] font-semibold">New appointment</h2>
-        <p className="text-xs text-muted">{operatory.name} · {formatDate(date)}</p>
+        <p className="text-xs text-muted">{chairs.find((o) => o.id === operatoryId)?.name} · {formatDate(date)}</p>
 
         <div className="mt-4">
           <label className="label" htmlFor="pt">Patient</label>
@@ -164,7 +185,7 @@ export function BookDialog(props: {
           <div>
             <label className="label" htmlFor="pr">Provider</label>
             <select id="pr" className="input" value={providerId} onChange={(e) => setProviderId(Number(e.target.value))}>
-              {providers.map((p) => <option key={p.id} value={p.id}>{p.abbr} · {p.name}</option>)}
+              {providers.map((p) => <option key={p.id} value={p.id}>{p.abbr} · {p.name}{dayNote(p.id)}</option>)}
             </select>
           </div>
         </div>
@@ -185,6 +206,19 @@ export function BookDialog(props: {
             <input id="re" className="input" value={reason} onChange={(e) => setReason(e.target.value)} placeholder="e.g. Crown prep #30" />
           </div>
         </div>
+        {!provCheck.ok && (
+          <p className="mt-2 rounded-md bg-warn-soft px-2.5 py-1.5 text-[12px] text-warn">
+            ⚠ {providers.find((p) => p.id === providerId)?.name} is {provCheck.reason} at this time. You can still book it.
+          </p>
+        )}
+        {chairs.length > 1 && (
+          <label className="mt-3 block">
+            <span className="label">Chair</span>
+            <select className="input" value={operatoryId} onChange={(e) => setOperatoryId(Number(e.target.value))}>
+              {chairs.map((o) => <option key={o.id} value={o.id}>{o.name}</option>)}
+            </select>
+          </label>
+        )}
         {chosen?.booked && <p className="mt-2 text-[12px] text-warn">{chosen.name} is already booked for this patient.</p>}
 
         {error && <p className="mt-3 text-[13px] text-danger">{error}</p>}

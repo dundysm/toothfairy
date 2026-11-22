@@ -186,9 +186,15 @@ export type ChartRow = Awaited<ReturnType<typeof getChart>>[number];
 // ---------------------------------------------------------------- schedule
 
 export function getAppointmentsForDay(ctx: Ctx, date: string) {
+  return getAppointmentsForRange(ctx, date, date);
+}
+
+/** Non-cancelled appointments from `from` to `to` (inclusive), by date and time. */
+export function getAppointmentsForRange(ctx: Ctx, from: string, to: string) {
   return ctx.db
     .select({
       id: s.appointments.id,
+      date: s.appointments.date,
       operatoryId: s.appointments.operatoryId,
       providerId: s.appointments.providerId,
       startMin: s.appointments.startMin,
@@ -211,11 +217,12 @@ export function getAppointmentsForDay(ctx: Ctx, date: string) {
     .where(
       and(
         eq(s.appointments.practiceId, ctx.practiceId),
-        eq(s.appointments.date, date),
+        gte(s.appointments.date, from),
+        lte(s.appointments.date, to),
         sql`${s.appointments.status} <> 'cancelled'`,
       ),
     )
-    .orderBy(asc(s.appointments.startMin));
+    .orderBy(asc(s.appointments.date), asc(s.appointments.startMin));
 }
 
 export type DayAppointment = Awaited<ReturnType<typeof getAppointmentsForDay>>[number];

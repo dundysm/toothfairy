@@ -52,6 +52,12 @@ Colours are the `--brand-*` and `--nav-*` tokens in `src/app/globals.css`.
 - **Scheduler** — day view by chair; click a slot to book (patient typeahead);
   drag to move; double-booking blocked; status flow scheduled → confirmed →
   arrived → seated → complete (or broken / cancelled); medical alerts flagged.
+  Week view for everyone, one provider or one chair (overlaps side by side;
+  drag to another day). Provider schedules: own weekly hours or office hours,
+  a usual chair, and time off (whole or part days) under Schedule → Hours &
+  time off. Time they aren't working is shaded; visits booked while their
+  provider is off get a ⚠ and can be handed to another provider from the side
+  panel; booking warns but allows; online booking only offers working hours.
 - **Patients** — search by name, phone, chart #, DOB; create / edit; families
   with a guarantor who owns the account; medical alerts and allergies shown in
   red/orange everywhere.

@@ -4,6 +4,7 @@ import * as s from "./schema";
 import type { AnyDb } from "./recall-setup";
 import { deliver } from "../jobs/reminders";
 import { createPacket } from "./forms";
+import { providerAvailability } from "./provider-hours";
 import { cleanHours, DEFAULT_HOURS, findSlots, matchPatient, type Busy, type DaySlots } from "../lib/availability";
 import { addDays, localClock, minToLabel } from "../lib/dates";
 import { friendlyDate, toE164 } from "../lib/recall";
@@ -98,7 +99,9 @@ export async function availableSlots(db: AnyDb, practice: Practice, type: Bookin
   if (!n) return [];
   const { opIds, provIds } = await resources(db, practice.id, type);
   const busy = await busyBetween(db, practice.id, start, addDays(start, n));
-  return findSlots({ fromDate: start, days: n, hours: cleanHours(loc.hours ?? DEFAULT_HOURS), closedDates: loc.closedDates, step: 30, durationMin: type.minutes, operatoryIds: opIds, providerIds: provIds, busy, earliest: e });
+  // providers only offered while they work: their own hours (or the office's) minus time off
+  const providers = await providerAvailability(db, practice.id, start, addDays(start, n));
+  return findSlots({ fromDate: start, days: n, hours: cleanHours(loc.hours ?? DEFAULT_HOURS), closedDates: loc.closedDates, step: 30, durationMin: type.minutes, operatoryIds: opIds, providerIds: provIds, busy, earliest: e, providers });
 }
 
 export type BookingInput = {

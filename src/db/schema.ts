@@ -97,6 +97,9 @@ export const providers = pgTable("providers", {
   color: text("color").notNull().default("#5b8def"),
   npi: text("npi"),
   active: boolean("active").notNull().default(true),
+  // weekly working hours, same shape as locations.hours; null = the office's hours
+  hours: jsonb("hours").$type<Record<string, { start: number; end: number }[]>>(),
+  defaultOperatoryId: integer("default_operatory_id").references((): AnyPgColumn => operatories.id), // the chair they usually work in
 });
 
 // ---------------------------------------------------------------- codes & fees
@@ -997,4 +1000,24 @@ export const formSubmissions = pgTable(
     appliedBy: integer("applied_by").references(() => users.id),
   },
   (t) => [index("form_submissions_patient").on(t.patientId, t.templateKey)],
+);
+
+// ---------------------------------------------------------------- provider time off
+
+/** Vacation, a course, an afternoon off. A whole day (or days) unless start/end minutes are given. */
+export const providerTimeOff = pgTable(
+  "provider_time_off",
+  {
+    id: serial("id").primaryKey(),
+    practiceId: integer("practice_id").notNull().references(() => practices.id),
+    providerId: integer("provider_id").notNull().references(() => providers.id),
+    startDate: date("start_date").notNull(),
+    endDate: date("end_date").notNull(),
+    startMin: integer("start_min"), // part of a day (only when start and end dates are the same)
+    endMin: integer("end_min"),
+    reason: text("reason"),
+    createdBy: integer("created_by").references(() => users.id),
+    createdAt: createdAt(),
+  },
+  (t) => [index("provider_time_off_range").on(t.practiceId, t.startDate, t.endDate)],
 );

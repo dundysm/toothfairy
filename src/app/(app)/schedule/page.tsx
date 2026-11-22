@@ -1,8 +1,10 @@
 import { Suspense } from "react";
 import type { Metadata } from "next";
 import { getContext } from "@/lib/session";
-import { isISODate } from "@/lib/dates";
-import { getAppointmentsForDay, getLocation, getPatient, listOperatories, listProviders } from "@/server/queries";
+import { addDays, isISODate } from "@/lib/dates";
+import { dayOfWeek } from "@/lib/availability";
+import { providerAvailability } from "@/db/provider-hours";
+import { getAppointmentsForRange, getLocation, getPatient, listOperatories, listProviders } from "@/server/queries";
 import { listRecallTypes, reminderHistory } from "@/server/recall";
 import { bookingsForAppointments, bookingsToReview } from "@/server/booking";
 import { NoAccess } from "@/components/no-access";
@@ -23,10 +25,16 @@ async function ScheduleData({ searchParams }: { searchParams: PageProps<"/schedu
   const ctx = await getContext();
   if (!ctx.can("schedule.view")) return <NoAccess role={ctx.user.role} what="the schedule" />;
   const date = isISODate(sp.date) ? sp.date : ctx.today;
+  const view = sp.view === "week" ? "week" : "day";
+  const filter = typeof sp.filter === "string" && /^(prov|op):\d+$/.test(sp.filter) ? sp.filter : null;
+  // weeks start on Monday
+  const from = view === "week" ? addDays(date, -((dayOfWeek(date) + 6) % 7)) : date;
+  const to = view === "week" ? addDays(from, 6) : date;
   const loc = await getLocation(ctx);
   const ops = await listOperatories(ctx);
   const providers = await listProviders(ctx);
-  const appts = await getAppointmentsForDay(ctx, date);
+  const appts = await getAppointmentsForRange(ctx, from, to);
+  const avail = await providerAvailability(ctx.db, ctx.practiceId, from, to);
   const recallTypes = await listRecallTypes(ctx);
   const history = await reminderHistory(ctx, appts.map((a) => a.id));
   const online = await bookingsForAppointments(ctx, appts.filter((a) => a.source === "online").map((a) => a.id));
@@ -38,6 +46,11 @@ async function ScheduleData({ searchParams }: { searchParams: PageProps<"/schedu
   return (
     <ScheduleBoard
       date={date}
+      view={view}
+      weekStart={from}
+      filter={filter}
+      avail={avail}
+      office={{ hours: loc.hours ?? null, closedDates: loc.closedDates ?? [] }}
       today={ctx.today}
       location={{ name: loc.name, opensMin: loc.opensMin, closesMin: loc.closesMin, slotMin: loc.slotMin }}
       operatories={ops.map((o) => ({ id: o.id, name: o.name }))}
