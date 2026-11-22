@@ -107,6 +107,18 @@ Colours are the `--brand-*` and `--nav-*` tokens in `src/app/globals.css`.
   today's completed procedures; drafts, sign to lock (signer and a SHA-256 of
   the text are stored), corrections only as signed addenda; dentists manage
   templates.
+- **Patient forms (intake)** — patient information, medical history, dental
+  history, privacy notice and consent/financial policy (editable, versioned;
+  add your own). Text or email a link, or hand over a tablet ("Fill in on this
+  device"); new patients who book online get theirs automatically. The link
+  shows nothing personal until the patient's birth date matches (five tries,
+  then locked). Prefilled from the chart and last time's answers; typed name +
+  drawn signature where needed; each form stored with the exact questions
+  asked and a SHA-256 over questions, answers and signature. Staff see what
+  changed since last time, and approve which answers update the chart —
+  contact details, text consent, allergies, and medical alerts built from
+  "yes" answers. Header shows when the medical history was last updated
+  (flagged after a year). Printable signed copy.
 - **Online booking** — a public page per practice (`/book/<link>`, demo:
   `/book/demo-family-dental`): new or current patient → visit type → open
   times → details → booked (or a request held for staff approval), with a

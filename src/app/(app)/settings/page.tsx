@@ -8,6 +8,8 @@ import { BooksForm, PracticeForm, ProviderRow, StatementSettingsForm } from "./s
 import { ImagingComputers } from "./imaging-computers";
 import { BookingSettings } from "./booking-settings";
 import { bookingSettings } from "@/server/booking";
+import { FormsSettings } from "./forms-settings";
+import { formTemplatesForSetup } from "@/server/forms";
 import { listBridgeDevices } from "@/server/imaging";
 import { publicBaseUrl } from "@/server/recall";
 
@@ -46,6 +48,10 @@ async function Settings() {
       </section>
       <StatementSettingsForm message={p.statementMessage ?? ""} dueDays={p.statementDueDays} />
       <BookingSettings {...(await bookingSettings(ctx))} origin={await publicBaseUrl()} />
+      <FormsSettings
+        templates={(await formTemplatesForSetup(ctx)).map((t) => ({ id: t.id, name: t.name, version: t.version, requiresSignature: t.requiresSignature, newPatient: t.newPatient, active: t.active, questions: t.fields.filter((f) => f.type !== "heading" && f.type !== "statement").length }))}
+        withBooking={p.formsWithBooking}
+      />
       <ImagingComputers
         devices={(await listBridgeDevices(ctx)).map((d) => ({ ...d, createdAt: d.createdAt.toISOString(), lastSeenAt: d.lastSeenAt?.toISOString() ?? null, revokedAt: d.revokedAt?.toISOString() ?? null }))}
         origin={await publicBaseUrl()}

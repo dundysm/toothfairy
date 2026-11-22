@@ -83,7 +83,7 @@ const bookingInput = z
   })
   .refine((v) => v.phone || v.email, "Give us a phone number or an email so we can reach you");
 
-export type BookResult = { ok: true; pending: boolean; when: string; typeName: string; minutes: number; provider: string; manageUrl: string; date: string; startMin: number } | { ok: false; error: string };
+export type BookResult = { ok: true; pending: boolean; when: string; typeName: string; minutes: number; provider: string; manageUrl: string; formsUrl: string | null; date: string; startMin: number } | { ok: false; error: string };
 
 export async function submitBooking(slug: string, raw: z.input<typeof bookingInput>): Promise<BookResult> {
   try {
@@ -99,7 +99,7 @@ export async function submitBooking(slug: string, raw: z.input<typeof bookingInp
     if (v.birthDate >= today || v.birthDate < "1900-01-01") return { ok: false, error: "Check your date of birth" };
     const baseUrl = await publicBaseUrl();
     const r = await createOnlineBooking(db, practice, { ...v, textOk: v.textOk && !!v.phone }, { baseUrl, ip });
-    return { ok: true, pending: r.pending, when: r.when, typeName: r.typeName, minutes: r.minutes, provider: r.provider, manageUrl: `/book/${slug}/manage/${r.token}`, date: v.date, startMin: v.startMin };
+    return { ok: true, pending: r.pending, when: r.when, typeName: r.typeName, minutes: r.minutes, provider: r.provider, manageUrl: `/book/${slug}/manage/${r.token}`, formsUrl: r.formsLink ? new URL(r.formsLink).pathname : null, date: v.date, startMin: v.startMin };
   } catch (e) {
     if (e instanceof BookingError) return { ok: false, error: e.message };
     return { ok: false, error: "Something went wrong. Please try again or call the office." };

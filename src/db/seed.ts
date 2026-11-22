@@ -11,6 +11,8 @@ import { storeImage } from "./image-store";
 import { demoFilm, demoPano } from "./demo-xray";
 import { MOUNT_TEMPLATES } from "../lib/mounts";
 import { ensureBookingDefaults } from "./booking";
+import { ensureFormDefaults } from "./forms";
+import { canonical } from "../lib/forms";
 
 /*
  * Demo practice. Runs once, when the database has no practices.
@@ -401,6 +403,7 @@ export async function seedDemoExtras(db: AnyDb): Promise<void> {
   await seedClinical(db, P, todayISO(practice.timezone));
   await seedRecall(db, P, todayISO(practice.timezone));
   await seedImaging(db, P, todayISO(practice.timezone));
+  await seedForms(db, P, todayISO(practice.timezone));
   // online booking on, with the standard visit types (first time only)
   if (!practice.bookingSlug) {
     await ensureBookingDefaults(db, P);
@@ -673,4 +676,44 @@ async function seedImaging(db: AnyDb, P: number, today: string) {
     await storeImage(db, { ...base, patientId: disease.id, bytes: new Uint8Array(await demoPano(seed++)), kind: "pano", takenOn: addDays(today, -7), description: "Demo image (drawn, not a real radiograph)" });
   }
   if (healthy) await series(healthy.id, "bw4", addDays(today, -7));
+}
+
+// ---------------------------------------------------------------- patient forms demo data
+
+/** Two medical histories a year apart for the perio demo patient; the newer one (unreviewed) adds a blood thinner. */
+async function seedForms(db: AnyDb, P: number, today: string) {
+  await ensureFormDefaults(db, P);
+  const [any] = await db.select({ id: s.formSubmissions.id }).from(s.formSubmissions).where(eq(s.formSubmissions.practiceId, P)).limit(1);
+  if (any) return;
+  const [tpl] = await db.select().from(s.formTemplates).where(and(eq(s.formTemplates.practiceId, P), eq(s.formTemplates.key, "medical")));
+  const pats = await db.select().from(s.patients).where(eq(s.patients.practiceId, P)).orderBy(asc(s.patients.id)).limit(12);
+  const adults = pats.filter((p) => p.birthDate && p.birthDate < addDays(today, -365 * 25));
+  const p = adults[1];
+  if (!tpl || !p) return;
+  const no = Object.fromEntries(tpl.fields.filter((f) => f.type === "yesno").map((f) => [f.id, "no"]));
+  const versions: [string, Record<string, string | string[]>][] = [
+    [addDays(today, -380), { ...no, bp: "yes", meds: "Lisinopril 10 mg", physician: "Dr. Amy Chen, (555) 010-4400" }],
+    [addDays(today, -3), { ...no, bp: "yes", bleeding: "yes", bleeding__details: "started warfarin in September", meds: "Lisinopril 10 mg, warfarin 5 mg", physician: "Dr. Amy Chen, (555) 010-4400" }],
+  ];
+  for (const [date, answers] of versions) {
+    const at = new Date(`${date}T14:00:00Z`);
+    const signedName = `${p.firstName} ${p.lastName}`;
+    const signature = "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==";
+    await db.insert(s.formSubmissions).values({
+      practiceId: P,
+      patientId: p.id,
+      templateId: tpl.id,
+      templateKey: tpl.key,
+      templateName: tpl.name,
+      templateVersion: tpl.version,
+      fields: tpl.fields,
+      answers,
+      signature,
+      signedName,
+      signedAt: at,
+      contentHash: createHash("sha256").update(canonical({ template: { key: tpl.key, version: tpl.version, fields: tpl.fields }, answers, signature, signedName, signedAt: at.toISOString() })).digest("hex"),
+      createdAt: at,
+      reviewedAt: date < addDays(today, -30) ? at : null,
+    });
+  }
 }

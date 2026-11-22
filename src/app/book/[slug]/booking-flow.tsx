@@ -4,6 +4,7 @@ import Link from "next/link";
 import { useEffect, useState, useTransition } from "react";
 import { getSlots, submitBooking, type BookResult, type SlotDay } from "../actions";
 import { addDays, minToLabel } from "@/lib/dates";
+import { BirthDateInput } from "@/components/birth-date-input";
 
 type VisitType = { id: number; name: string; description: string | null; minutes: number; audience: "new" | "existing" | "both" };
 
@@ -81,6 +82,13 @@ export function BookingFlow({ slug, practice, types, today }: { slug: string; pr
           </p>
           <p className="mt-1 text-[13px] text-muted">{done.minutes} minutes with {done.provider} at {practice.name}</p>
           {done.pending && <p className="mt-3 rounded-md bg-warn-soft px-3 py-2 text-[13px] text-warn">The office will confirm this time shortly. We&apos;ll let you know.</p>}
+          {done.formsUrl && (
+            <div className="mt-4 rounded-md border border-accent/30 bg-accent-soft/50 p-3 text-left text-[13px]">
+              <p className="font-medium">Save time at your visit</p>
+              <p className="text-muted">Fill in your new-patient forms now (about 5 minutes). The link is in your confirmation too.</p>
+              <a className="btn btn-primary btn-sm mt-2" href={done.formsUrl}>Fill in forms</a>
+            </div>
+          )}
           <div className="mt-5 flex flex-wrap justify-center gap-2">
             {!done.pending && <a className="btn" href={icsHref(done, practice.name)} download="appointment.ics">Add to calendar</a>}
             <Link className="btn" href={done.manageUrl}>View or cancel</Link>
@@ -204,10 +212,10 @@ export function BookingFlow({ slug, practice, types, today }: { slug: string; pr
               <span className="label">Last name</span>
               <input className="input" required value={f.lastName} onChange={(e) => set("lastName", e.target.value)} autoComplete="family-name" />
             </label>
-            <label className="text-[13px]">
+            <div className="text-[13px]">
               <span className="label">Date of birth</span>
-              <input className="input" type="date" required max={today} value={f.birthDate} onChange={(e) => set("birthDate", e.target.value)} autoComplete="bday" />
-            </label>
+              <BirthDateInput value={f.birthDate} onChange={(iso) => set("birthDate", iso)} max={today} />
+            </div>
             <label className="text-[13px]">
               <span className="label">Mobile phone</span>
               <input className="input" type="tel" value={f.phone} onChange={(e) => set("phone", e.target.value)} autoComplete="tel" placeholder="(555) 123-4567" />

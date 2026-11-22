@@ -56,6 +56,11 @@ describe("online booking", () => {
     expect(msgs).toHaveLength(1);
     expect(msgs[0].channel).toBe("sms");
     expect(msgs[0].body).toContain("http://t/book/smile-dental/manage/");
+    // a brand-new patient gets their intake forms with the confirmation
+    expect(msgs[0].body).toContain("http://t/forms/");
+    expect(r.formsLink?.startsWith("http://t/forms/")).toBe(true);
+    const packets = await db.select().from(s.formPackets).where(eq(s.formPackets.patientId, r.patientId));
+    expect(packets.map((x) => [x.sentVia, x.appointmentId])).toEqual([["booking", r.appointmentId]]);
 
     // the only hygiene chair and hygienist are now busy 8:00-9:30
     const after = await availableSlots(db, practice, np, MONDAY, 1, SUNDAY_10AM);

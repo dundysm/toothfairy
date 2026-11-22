@@ -14,6 +14,7 @@ import {
   type AnyPgColumn,
 } from "drizzle-orm/pg-core";
 import type { PerioTeeth } from "../lib/perio";
+import type { FormAnswers, FormField } from "../lib/forms";
 
 /*
  * Conventions
@@ -56,6 +57,7 @@ export const practices = pgTable("practices", {
   bookingLeadHours: integer("booking_lead_hours").notNull().default(4), // earliest bookable time from now
   bookingHorizonDays: integer("booking_horizon_days").notNull().default(60),
   bookingMessage: text("booking_message"), // shown on the booking page
+  formsWithBooking: boolean("forms_with_booking").notNull().default(true), // new patients who book online get their intake forms
   createdAt: createdAt(),
 });
 
@@ -920,4 +922,79 @@ export const onlineBookings = pgTable(
     declineReason: text("decline_reason"),
   },
   (t) => [index("online_bookings_practice").on(t.practiceId, t.createdAt), uniqueIndex("online_bookings_token").on(t.tokenHash)],
+);
+
+// ---------------------------------------------------------------- patient forms (intake)
+
+/**
+ * A form patients fill in (registration, medical history, consents). Editing
+ * bumps the version; each submission keeps a copy of the questions it
+ * answered, so a signed form never changes under its signature.
+ */
+export const formTemplates = pgTable("form_templates", {
+  id: serial("id").primaryKey(),
+  practiceId: integer("practice_id").notNull().references(() => practices.id),
+  key: text("key").notNull(), // registration, medical, dental, hipaa, consent, custom-…
+  name: text("name").notNull(),
+  description: text("description"),
+  version: integer("version").notNull().default(1),
+  fields: jsonb("fields").$type<FormField[]>().notNull(),
+  requiresSignature: boolean("requires_signature").notNull().default(false),
+  newPatient: boolean("new_patient").notNull().default(true), // part of the new-patient packet
+  active: boolean("active").notNull().default(true),
+  sort: integer("sort").notNull().default(0),
+  updatedBy: integer("updated_by").references(() => users.id),
+  updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow(),
+});
+
+/** A set of forms sent to one patient, opened with a link (token stored as SHA-256) after confirming their birth date. */
+export const formPackets = pgTable(
+  "form_packets",
+  {
+    id: serial("id").primaryKey(),
+    practiceId: integer("practice_id").notNull().references(() => practices.id),
+    patientId: integer("patient_id").notNull().references(() => patients.id),
+    templateIds: jsonb("template_ids").$type<number[]>().notNull(),
+    tokenHash: text("token_hash").notNull(),
+    status: text("status", { enum: ["open", "completed", "cancelled"] }).notNull().default("open"),
+    sentVia: text("sent_via", { enum: ["sms", "email", "link", "office", "booking"] }).notNull(),
+    appointmentId: integer("appointment_id").references(() => appointments.id),
+    expiresAt: timestamp("expires_at", { withTimezone: true }).notNull(),
+    sessionHash: text("session_hash"), // the browser that passed the birth-date check
+    dobAttempts: integer("dob_attempts").notNull().default(0),
+    createdBy: integer("created_by").references(() => users.id),
+    createdAt: createdAt(),
+    openedAt: timestamp("opened_at", { withTimezone: true }),
+    completedAt: timestamp("completed_at", { withTimezone: true }),
+  },
+  (t) => [uniqueIndex("form_packets_token").on(t.tokenHash), index("form_packets_patient").on(t.patientId)],
+);
+
+/** One completed form: the questions as asked, the answers, the signature, and a SHA-256 over all of it. */
+export const formSubmissions = pgTable(
+  "form_submissions",
+  {
+    id: serial("id").primaryKey(),
+    practiceId: integer("practice_id").notNull().references(() => practices.id),
+    patientId: integer("patient_id").notNull().references(() => patients.id),
+    packetId: integer("packet_id").references(() => formPackets.id),
+    templateId: integer("template_id").notNull().references(() => formTemplates.id),
+    templateKey: text("template_key").notNull(),
+    templateName: text("template_name").notNull(),
+    templateVersion: integer("template_version").notNull(),
+    fields: jsonb("fields").$type<FormField[]>().notNull(),
+    answers: jsonb("answers").$type<FormAnswers>().notNull(),
+    signature: text("signature"), // PNG data URL
+    signedName: text("signed_name"),
+    signedAt: timestamp("signed_at", { withTimezone: true }),
+    contentHash: text("content_hash").notNull(),
+    ip: text("ip"),
+    userAgent: text("user_agent"),
+    createdAt: createdAt(),
+    reviewedAt: timestamp("reviewed_at", { withTimezone: true }),
+    reviewedBy: integer("reviewed_by").references(() => users.id),
+    appliedAt: timestamp("applied_at", { withTimezone: true }),
+    appliedBy: integer("applied_by").references(() => users.id),
+  },
+  (t) => [index("form_submissions_patient").on(t.patientId, t.templateKey)],
 );

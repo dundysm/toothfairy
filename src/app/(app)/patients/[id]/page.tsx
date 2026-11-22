@@ -5,7 +5,7 @@ import { updatePatient } from "@/app/actions";
 import { PatientForm } from "@/components/patient-form";
 import { audit, getContext } from "@/lib/session";
 import { NoAccess } from "@/components/no-access";
-import { ageFrom, formatDate, minToLabel } from "@/lib/dates";
+import { addDays, ageFrom, formatDate, localISODate, minToLabel } from "@/lib/dates";
 import { money } from "@/lib/money";
 import { APPT_STATUS } from "@/lib/status";
 import {
@@ -35,6 +35,8 @@ import { daysUntil } from "@/lib/recall";
 import { RecallPanel } from "./recall-panel";
 import { patientImaging } from "@/server/imaging";
 import { ImagingTab } from "./imaging-tab";
+import { lastMedicalHistory, patientForms } from "@/server/forms";
+import { FormsTab } from "./forms-tab";
 
 const TABS = [
   { key: "chart", label: "Chart" },
@@ -46,6 +48,7 @@ const TABS = [
   { key: "claims", label: "Claims" },
   { key: "appointments", label: "Appointments & recall" },
   { key: "family", label: "Family & insurance" },
+  { key: "forms", label: "Forms" },
   { key: "info", label: "Patient info" },
 ] as const;
 
@@ -79,6 +82,8 @@ async function PatientView({ params, searchParams }: Pick<Props, "params" | "sea
   const provider = providers.find((p) => p.id === patient.primaryProviderId);
   const recalls = await patientRecalls(ctx, patient.id);
   const nextRecall = recalls.filter((r) => r.active && r.remind).sort((a, b) => a.due.localeCompare(b.due))[0];
+  const medHx = await lastMedicalHistory(ctx, patient.id);
+  const medHxStale = !medHx || localISODate(medHx.at, ctx.practice.timezone) < addDays(ctx.today, -365);
   // HIPAA access log: who opened which record, and which part
   await audit(ctx, "view", "patient", patient.id, { tab });
   const canEditPatients = ctx.can("patients.edit");
@@ -118,6 +123,12 @@ async function PatientView({ params, searchParams }: Pick<Props, "params" | "sea
           <dl className="grid grid-cols-[auto_auto] gap-x-3 gap-y-0.5 text-[13px]">
             <dt className="text-muted">Insurance</dt>
             <dd>{insurance[0] ? `${insurance[0].carrier}${insurance.length > 1 ? " + secondary" : ""}` : "None (self-pay)"}</dd>
+            <dt className="text-muted">Medical history</dt>
+            <dd>
+              <Link href={`/patients/${patient.id}?tab=forms`} className={`hover:underline ${medHxStale ? "font-medium text-warn" : ""}`}>
+                {medHx ? `${medHx.at.toLocaleDateString("en-US", { timeZone: ctx.practice.timezone, month: "short", year: "numeric" })}${medHxStale ? " — update due" : ""}${medHx.reviewedAt ? "" : " · not reviewed"}` : "None on file"}
+              </Link>
+            </dd>
             <dt className="text-muted">Family balance</dt>
             <dd className={`font-semibold ${ledger.aging.balance > 0 ? "text-ink" : "text-accent"}`}>{money(ledger.aging.balance)}</dd>
           </dl>
@@ -314,6 +325,17 @@ async function PatientView({ params, searchParams }: Pick<Props, "params" | "sea
               year={Number(ctx.today.slice(0, 4))}
             />
           </div>
+        )}
+
+        {tab === "forms" && (
+          <FormsTab
+            key={patient.id}
+            patientId={patient.id}
+            data={await patientForms(ctx, patient.id)}
+            canEdit={ctx.can("patients.edit")}
+            contact={{ textOk: patient.textOk, phone: patient.phone, email: patient.email && patient.emailOk ? patient.email : null, hasDob: !!patient.birthDate }}
+            timezone={ctx.practice.timezone}
+          />
         )}
 
         {tab === "info" && (

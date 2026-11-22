@@ -3,6 +3,7 @@ import { and, asc, eq, gte, inArray, lte, ne, notInArray, sql } from "drizzle-or
 import * as s from "./schema";
 import type { AnyDb } from "./recall-setup";
 import { deliver } from "../jobs/reminders";
+import { createPacket } from "./forms";
 import { cleanHours, DEFAULT_HOURS, findSlots, matchPatient, type Busy, type DaySlots } from "../lib/availability";
 import { addDays, localClock, minToLabel } from "../lib/dates";
 import { friendlyDate, toE164 } from "../lib/recall";
@@ -124,15 +125,15 @@ function providerName(p: { kind: string; firstName: string; lastName: string } |
 }
 
 /** Send the patient a text (if they agreed) or email about their booking. Best effort: failures are logged, not thrown. */
-async function notify(db: AnyDb, practice: Practice, booking: { patientId: number; appointmentId: number; phone: string | null; email: string | null; textOk: boolean; firstName: string }, kind: "booked" | "requested" | "approved" | "declined" | "cancelled", vars: { when: string; link: string }) {
+async function notify(db: AnyDb, practice: Practice, booking: { patientId: number; appointmentId: number; phone: string | null; email: string | null; textOk: boolean; firstName: string }, kind: "booked" | "requested" | "approved" | "declined" | "cancelled", vars: { when: string; link: string; formsLink?: string | null }) {
   const sms = booking.textOk ? toE164(booking.phone) : null;
   const to = sms ?? booking.email;
   if (!to) return;
   const intro = `Hi ${booking.firstName}, ${practice.name} here.`;
   const phone = practice.phone ? ` Questions? Call ${practice.phone}.` : "";
   const text = {
-    booked: `${intro} You're booked for ${vars.when}. To cancel or see details: ${vars.link}`,
-    requested: `${intro} We got your request for ${vars.when} and will confirm it shortly.${phone}`,
+    booked: `${intro} You're booked for ${vars.when}. To cancel or see details: ${vars.link}${vars.formsLink ? ` Please fill in your new-patient forms before you come: ${vars.formsLink}` : ""}`,
+    requested: `${intro} We got your request for ${vars.when} and will confirm it shortly.${vars.formsLink ? ` Meanwhile, please fill in your forms: ${vars.formsLink}` : ""}${phone}`,
     approved: `${intro} Your visit on ${vars.when} is confirmed.${phone}`,
     declined: `${intro} Sorry, we couldn't book ${vars.when}.${phone || " Please call the office to find another time."}`,
     cancelled: `${intro} Your visit on ${vars.when} is cancelled.${phone}`,
@@ -255,14 +256,20 @@ export async function createOnlineBooking(db: AnyDb, practice: Practice, input: 
       })
       .returning({ id: s.onlineBookings.id });
     await tx.insert(s.auditEvents).values({ practiceId: practice.id, userId: null, actor: "Online booking", action: pending ? "request" : "book", entity: "appointment", entityId: appt.id, data: { bookingId: b.id, patientId, match, type: type.name } });
-    return { bookingId: b.id, appointmentId: appt.id, patientId, pending, providerId: slot.providerId };
+    return { bookingId: b.id, appointmentId: appt.id, patientId, pending, providerId: slot.providerId, newChart: m.kind !== "one" };
   });
 
   const [prov] = await db.select().from(s.providers).where(eq(s.providers.id, result.providerId));
   const when = `${friendlyDate(input.date)} at ${minToLabel(input.startMin)}`;
   const link = `${opts.baseUrl.replace(/\/$/, "")}/book/${practice.bookingSlug}/manage/${token}`;
-  await notify(db, practice, { ...input, patientId: result.patientId, appointmentId: result.appointmentId }, result.pending ? "requested" : "booked", { when, link }).catch(() => {});
-  return { ...result, token, when, provider: providerName(prov), typeName: type.name, minutes: type.minutes };
+  // new to the practice (a chart was just created): send their intake forms with the confirmation
+  let formsLink: string | null = null;
+  if (practice.formsWithBooking && result.newChart) {
+    const packet = await createPacket(db, practice.id, { patientId: result.patientId, via: "booking", appointmentId: result.appointmentId, createdBy: null }).catch(() => null);
+    if (packet) formsLink = `${opts.baseUrl.replace(/\/$/, "")}${packet.path}`;
+  }
+  await notify(db, practice, { ...input, patientId: result.patientId, appointmentId: result.appointmentId }, result.pending ? "requested" : "booked", { when, link, formsLink }).catch(() => {});
+  return { ...result, token, when, provider: providerName(prov), typeName: type.name, minutes: type.minutes, formsLink };
 }
 
 export async function bookingByToken(db: AnyDb, token: string) {
