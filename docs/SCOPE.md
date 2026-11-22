@@ -108,7 +108,7 @@ Status key: ✅ built · 🟡 partial · ⬜ not started
 | Auth, roles, per-action permissions, password policy, lockout, session timeouts (MFA still to do) | 🟡 |
 | Audit log (who viewed/changed what, when) — HIPAA | ✅ |
 | Encryption at rest + in transit, backups, point-in-time restore | ⬜ |
-| Data migration from Dentrix / Eaglesoft / Open Dental | ⬜ |
+| Data migration: Dentrix CSV import with mapping, dry run, undo, reconciliation ✅ · validated against a real Dentrix export ⬜ · outstanding claims, perio charts, images/documents ⬜ · Eaglesoft / Open Dental ⬜ | 🟡 |
 | Open, documented API + webhooks (the anti-Dentrix-lock-in feature) | ⬜ |
 | Offline/degraded mode for the front desk | ⬜ |
 
@@ -141,7 +141,7 @@ Status key: ✅ built · 🟡 partial · ⬜ not started
 6. ~~Perio chart, clinical notes with templates~~ (done: keyboard perio entry along the probing path, attachment graph, exam-to-exam comparison, finalize, print; notes with prompt templates, sign-to-lock with content hash, signed addenda; still to do: documents/attachments, voice perio entry, auto-lock of unsigned notes, medical history forms).
 7. ~~Recall system, reminders~~ (done: recall types + list + contact log, booking from recall, automatic appointment/recall reminders with confirm links, templates, quiet hours, consent; still to do: connect a real SMS + email provider, two-way texting / inbound replies, online booking, intake forms, find-next-opening).
 8. Reports.
-9. Migration tools (Dentrix first) — required before any real practice moves.
+9. ~~Migration tools (Dentrix first)~~ (done: CSV import of patients/families, providers, insurance, fees, chart history, appointments, ledger history or balance forward, recall, notes; column mapping, dry-run check, one-transaction import, undo, reconciliation against Dentrix totals; still to do: test with a real Dentrix export, outstanding claims, perio charts, images and documents, other systems).
 10. Imaging bridge, eligibility, ERA auto-posting.
 
 ## 4. Things that need outside agreements before production

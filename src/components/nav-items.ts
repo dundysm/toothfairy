@@ -11,5 +11,6 @@ export const NAV_ITEMS: NavItem[] = [
   { href: "/reports", label: "Reports", perm: "reports.view", icon: "M4 20V10m6 10V4m6 16v-7m6 7H2" },
   { href: "/staff", label: "Staff", perm: "staff.manage", icon: "M12 11a4 4 0 1 0 0-8 4 4 0 0 0 0 8zm-7 10v-1a6 6 0 0 1 12 0v1m2-12 2 2 4-4" },
   { href: "/settings", label: "Practice", perm: "practice.manage", icon: "M12 15a3 3 0 1 0 0-6 3 3 0 0 0 0 6zm7.4-3a7.4 7.4 0 0 0-.1-1.2l2-1.6-2-3.4-2.4 1a7 7 0 0 0-2-1.2L14.5 3h-5l-.4 2.6a7 7 0 0 0-2 1.2l-2.4-1-2 3.4 2 1.6a7.4 7.4 0 0 0 0 2.4l-2 1.6 2 3.4 2.4-1a7 7 0 0 0 2 1.2l.4 2.6h5l.4-2.6a7 7 0 0 0 2-1.2l2.4 1 2-3.4-2-1.6c.1-.4.1-.8.1-1.2z" },
+  { href: "/import", label: "Import data", perm: "practice.manage", icon: "M12 3v12m0 0-4-4m4 4 4-4M4 17v2a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-2" },
   { href: "/audit", label: "Audit log", perm: "audit.view", icon: "M9 12h6m-6 4h6M7 3h7l5 5v12a1 1 0 0 1-1 1H7a1 1 0 0 1-1-1V4a1 1 0 0 1 1-1z" },
 ];

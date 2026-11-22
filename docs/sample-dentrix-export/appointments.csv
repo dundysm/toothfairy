@@ -1,0 +1,8 @@
+Patient ID,Appointment Date,Start Time,Length,Operatory,Provider ID,Status,Appt Reason
+90001,12/08/2026,9:00 AM,60,Hyg 1,HYG3,Scheduled,"Recall: pro, exam, BWX"
+90002,12/08/2026,10:00 AM,60,Hyg 1,HYG3,Confirmed,Recall: pro
+90011,12/15/2026,3:30 PM,40,Hyg 2,HYG3,,Child prophy + sealants
+90030,12/02/2026,1:00 PM,60,Hyg 2,HYG3,Scheduled,SRP LR LL
+90001,01/05/2027,8:00 AM,,Op 3,DDS3,Scheduled,Crown prep #3
+90020,01/12/2027,8:00 AM,30,Op 3,DDS1,Scheduled,Limited exam
+90012,11/10/2026,2:00 PM,30,Op 1,DDS3,Complete,Emergency - toothache

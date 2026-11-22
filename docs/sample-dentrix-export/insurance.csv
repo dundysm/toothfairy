@@ -1,0 +1,8 @@
+Patient ID,Coverage Order,Carrier Name,Payer ID,Group Number,Group Plan Name,Employer,Subscriber Patient ID,Subscriber ID,Relationship,Annual Max,Deductible,Preventive %,Basic %,Major %
+90001,Primary,Delta Dental (demo),DEMO01,G-1000,Premier,Acme Corp,90001,DD771234,Self,"$1,500.00",$50.00,100,80,50
+90002,Primary,Delta Dental (demo),DEMO01,G-1000,Premier,Acme Corp,90001,DD771234,Spouse,"$1,500.00",$50.00,100,80,50
+90003,Primary,Delta Dental (demo),DEMO01,G-1000,Premier,Acme Corp,90001,DD771234,Child,"$1,500.00",$50.00,100,80,50
+90020,Primary,Cigna Dental (demo),DEMO03,3340012,Dental PPO,Northwind Logistics,90020,U44120988,Self,"$1,000.00",$50.00,100,80,50
+90030,Primary,Guardian (demo),DEMO04,G88001,Dental Guard,Contoso Health,90030,GA-55210,Self,"$2,000.00",$75.00,100,80,60
+90031,Primary,Guardian (demo),DEMO04,G88001,Dental Guard,Contoso Health,90030,GA-55210,Spouse,"$2,000.00",$75.00,100,80,60
+90031,Secondary,MetLife Dental (demo),DEMO02,G-1001,PPO Plus,Globex,90031,ML-30022,Self,"$1,500.00",$50.00,100,80,50

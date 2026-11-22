@@ -722,3 +722,62 @@ export const reminderRules = pgTable("reminder_rules", {
   active: boolean("active").notNull().default(true),
   sort: integer("sort").notNull().default(0),
 });
+
+// ---------------------------------------------------------------- data migration (Dentrix and others)
+
+export type ImportOptions = { ledgerMode: "history" | "balance" | "none"; cutoverDate: string; closeBooks: boolean };
+
+/**
+ * One conversion run. Files are uploaded and mapped while it's a draft;
+ * "Check" is a dry run; "Import" writes everything in one transaction and
+ * records every created row in import_links so the run can be undone
+ * (until the practice starts working on the imported records).
+ */
+export const importBatches = pgTable("import_batches", {
+  id: serial("id").primaryKey(),
+  practiceId: integer("practice_id").notNull().references(() => practices.id),
+  source: text("source").notNull().default("dentrix"),
+  status: text("status", { enum: ["draft", "imported", "undone"] }).notNull().default("draft"),
+  options: jsonb("options").$type<ImportOptions>().notNull(),
+  report: jsonb("report"), // last check / import report
+  prior: jsonb("prior").$type<{ closedThrough: string | null; defaultFeeScheduleId: number | null }>(), // practice settings before import, restored on undo
+  reconcile: jsonb("reconcile").$type<Record<string, string>>(), // totals typed in from the old system's reports
+  createdBy: integer("created_by").references(() => users.id),
+  createdAt: createdAt(),
+  importedAt: timestamp("imported_at", { withTimezone: true }),
+  importedBy: integer("imported_by").references(() => users.id),
+  undoneAt: timestamp("undone_at", { withTimezone: true }),
+  undoneBy: integer("undone_by").references(() => users.id),
+});
+
+/** An uploaded export file (kept as text so it can be re-checked and re-mapped). */
+export const importFiles = pgTable(
+  "import_files",
+  {
+    id: serial("id").primaryKey(),
+    practiceId: integer("practice_id").notNull().references(() => practices.id),
+    batchId: integer("batch_id").notNull().references(() => importBatches.id),
+    entity: text("entity").notNull(), // patients, providers, procedures, ...
+    filename: text("filename").notNull(),
+    content: text("content").notNull(),
+    rowCount: integer("row_count").notNull(),
+    headers: jsonb("headers").$type<string[]>().notNull(),
+    mapping: jsonb("mapping").$type<Record<string, number | null>>().notNull(), // field -> column index
+    uploadedAt: timestamp("uploaded_at", { withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => [uniqueIndex("import_files_batch_entity").on(t.batchId, t.entity)],
+);
+
+/** Every row an import created, with the old system's ID where there was one. Drives undo and re-runs. */
+export const importLinks = pgTable(
+  "import_links",
+  {
+    id: serial("id").primaryKey(),
+    practiceId: integer("practice_id").notNull().references(() => practices.id),
+    batchId: integer("batch_id").notNull().references(() => importBatches.id),
+    entity: text("entity").notNull(), // table name
+    externalId: text("external_id"),
+    localId: integer("local_id").notNull(),
+  },
+  (t) => [index("import_links_batch").on(t.batchId), index("import_links_lookup").on(t.practiceId, t.entity, t.externalId)],
+);

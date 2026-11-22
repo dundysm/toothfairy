@@ -1,0 +1,16 @@
+Procedure Code,Description,UCR Fee,Abbr
+D0120,Periodic exam,$65.00,PerEx
+D0140,"Limited exam, problem focused",$85.00,LimEx
+D0150,Comprehensive exam,$105.00,CompEx
+D0210,Full mouth x-rays,$150.00,FMX
+D0272,"Bitewings, two films",$55.00,2BW
+D0274,"Bitewings, four films",$75.00,4BW
+D1110,"Prophylaxis, adult",$110.00,Pro
+D1120,"Prophylaxis, child",$80.00,ChPro
+D1206,Fluoride varnish,$40.00,Fl
+D1351,"Sealant, per tooth",$55.00,Seal
+D2392,"Resin composite, posterior, 2 surfaces",$245.00,C2P
+D2740,"Crown, porcelain/ceramic","$1,250.00",CrnPC
+D4341,"Scaling & root planing, 4+ teeth, per quadrant",$260.00,SRP4
+D7140,"Extraction, erupted tooth",$195.00,Ext
+D9110,Palliative treatment of pain,$95.00,Pall

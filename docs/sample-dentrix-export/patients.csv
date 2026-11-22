@@ -1,0 +1,12 @@
+Patient ID,Chart Number,Last Name,First Name,Preferred Name,Birth Date,Gender,Home Phone,Cell Phone,Email,Street,City,State,Zip,Guarantor ID,Prov1,Status,Medical Alerts,Allergies,OK to Text,Family Balance
+90001,DX5001,Hale,Robert,Rob,03/14/1979,M,555-020-1100,555-020-4410,rob.hale@example.com,12 Birch Ln,Springfield,MD,21001,90001,DDS1,Patient,,Penicillin,Y,$245.00
+90002,DX5002,Hale,Dana,,07/02/1981,F,555-020-1100,555-020-4411,dana.hale@example.com,12 Birch Ln,Springfield,MD,21001,90001,DDS3,Patient,,,Y,
+90003,DX5003,Hale,Mia,,11/23/2015,F,555-020-1100,,,12 Birch Ln,Springfield,MD,21001,90001,DDS1,Patient,,,N,
+90010,DX5010,Liu,Grace,,02/09/1984,F,,555-020-7781,grace.liu@example,88 Cedar Ct,Springfield,MD,21002,,DDS1,Non-Patient,,,Y,$155.00
+90011,DX5011,Liu,Ethan,,06/30/2016,M,,555-020-7781,,88 Cedar Ct,Springfield,MD,21002,90010,DDS1,Patient,,,Y,
+90012,DX5012,Liu,Ava,,01/18/2019,F,,555-020-7781,,88 Cedar Ct,Springfield,MD,21002,90010,DDS3,Patient,,,Y,
+90020,DX5020,Osei,Victor,,09/05/1962,M,555-020-3302,,victor.osei@example.com,4 Elm St Apt 2,Springfield,MD,21001,,DDS1,Patient,Blood thinners (warfarin),,N,$334.38
+90030,DX5030,Kowalski,Sandra,Sandy,04/27/1970,F,555-020-6600,555-020-6601,sandy.k@example.com,301 Oak Ave,Springfield,MD,21003,90030,DDS1,Patient,Premedicate - joint replacement,Latex,Y,-$45.00
+90031,DX5031,Kowalski,Paul,,12/12/1968,M,555-020-6600,555-020-6602,,301 Oak Ave,Springfield,MD,21003,90030,DDS1,Patient,,,N,
+90040,DX5040,Brandt,Henry,,08/19/1951,M,555-020-9004,,,77 Pine Rd,Springfield,MD,21004,,DDS1,Inactive,,,N,$0.00
+90050,DX5050,Demir,Yusuf,,05/05/1990,M,,555-020-5050,yusuf.demir@example.com,9 Maple Dr,Springfield,MD,21001,,DDS3,Patient,,,Y,$35.00

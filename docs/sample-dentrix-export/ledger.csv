@@ -1,0 +1,31 @@
+Patient ID,Date,Transaction Type,Amount,Description,Payment Type,Check Number,Provider ID
+90001,05/14/2026,Procedure,$65.00,D0120 Periodic exam,,,DDS1
+90001,05/14/2026,Procedure,$110.00,"D1110 Prophylaxis, adult",,,HYG3
+90001,05/14/2026,Procedure,$75.00,"D0274 Bitewings, four films",,,HYG3
+90001,05/14/2026,Payment,$50.00,Patient payment,Visa,,
+90001,06/02/2026,Insurance Payment,$200.00,Delta Dental (demo) payment,Check,44120,
+90002,08/20/2026,Procedure,$245.00,D2392 Composite #30 MO,,,DDS3
+90002,08/20/2026,Payment,$100.00,Patient payment,Cash,,
+90003,10/02/2026,Procedure,$80.00,"D1120 Prophylaxis, child",,,HYG3
+90003,10/02/2026,Procedure,$40.00,D1206 Fluoride varnish,,,HYG3
+90003,10/02/2026,Credit Adjustment,$20.00,Courtesy discount,,,
+90011,09/15/2026,Procedure,$65.00,D0120 Periodic exam,,,DDS1
+90011,09/15/2026,Procedure,$80.00,"D1120 Prophylaxis, child",,,HYG3
+90011,10/01/2026,Insurance Payment,$145.00,Insurance payment,EFT,TRN88213,
+90012,11/10/2026,Procedure,$85.00,D0140 Limited exam,,,DDS3
+90012,11/10/2026,Procedure,$95.00,D9110 Palliative,,,DDS3
+90012,11/10/2026,Procedure,$55.00,"D0272 Bitewings, two films",,,DDS3
+90012,11/10/2026,Payment,$80.00,Patient payment,Cash,,
+90020,03/03/2026,Procedure,"$1,250.00",D2740 Crown #19,,,DDS1
+90020,03/03/2026,Payment,$300.00,Patient payment,MasterCard,,
+90020,04/10/2026,Insurance Payment,$625.00,Insurance payment,Check,88102,
+90020,06/01/2026,Finance Charge,$9.38,Finance charge,,,
+90030,01/20/2026,Procedure,$260.00,D4341 SRP UR,,,HYG3
+90030,01/20/2026,Procedure,$260.00,D4341 SRP UL,,,HYG3
+90030,01/20/2026,Payment,$104.00,Patient payment,Check,2201,
+90030,02/15/2026,Insurance Payment,$416.00,Insurance payment,Check,55120,
+90031,07/07/2026,Procedure,$105.00,D0150 Comprehensive exam,,,DDS1
+90031,07/07/2026,Procedure,$150.00,D0210 Full mouth x-rays,,,DDS1
+90031,07/07/2026,Payment,$300.00,Patient payment,Visa,,
+90040,05/10/2024,Procedure,$110.00,"D1110 Prophylaxis, adult",,,HYG3
+90040,05/10/2024,Payment,$110.00,Patient payment,Cash,,

@@ -121,6 +121,24 @@ Colours are the `--brand-*` and `--nav-*` tokens in `src/app/globals.css`.
   close a day so nothing can be back-dated into it (owner can reopen, audited).
 - **Reports** — production by provider, collections by source and method, A/R
   aging across all accounts, for any date range.
+- **Dentrix migration** (Import data, owner only) — upload one CSV per list
+  (patients, providers, insurance, fee schedule, procedures, appointments,
+  ledger history *or* aging balances, recall, clinical notes); columns are
+  matched automatically from common Dentrix headings and can be re-matched by
+  hand with sample values shown; handles Windows-1252 / UTF-16 files, tab or
+  pipe separators, MM/DD/YYYY dates, `(12.00)` negatives, C/TP/EC statuses.
+  **Check** is a dry run listing every problem by row; **Import** writes it all
+  in one transaction: families flattened to their guarantor, old chart numbers
+  kept, providers / chairs / codes / fees created as needed (or linked to ones
+  already set up), payments with their allocations in a conversion deposit,
+  balance-forward aged from the conversion day, recall due dates that hold
+  until the next visit, notes signed and locked as imported, books locked
+  through the day before. Then **compare** with the Dentrix report totals
+  (patients, appointments, A/R by bucket) and per-family balances. **Undo**
+  removes everything the import made until staff start using those records.
+  A synthetic sample export is in `docs/sample-dentrix-export/`. Real Dentrix
+  exports vary by version and extraction method — check one column by column
+  before a live conversion.
 - **Sign-in & roles** — email + password (scrypt), server-side sessions you
   can revoke, 60-min idle / 12-h absolute logoff, lockout after 5 failed
   attempts, one-time passwords for new staff, forced change on first sign-in.
@@ -142,6 +160,7 @@ Colours are the `--brand-*` and `--nav-*` tokens in `src/app/globals.css`.
 | `src/server/queries.ts` | All reads, tenant-scoped. |
 | `src/lib/session.ts` | Request context (practice + actor). Auth plugs in here. |
 | `src/lib/aging.ts`, `teeth.ts`, `money.ts`, `dates.ts` | Pure domain logic. |
+| `src/lib/import/`, `src/db/importer.ts` | Data migration: field maps, normalizers, planner (pure), writer / undo / reconcile. |
 | `drizzle/` | SQL migrations (`npx drizzle-kit generate` after schema changes). |
 
 ## Before a real practice uses this
