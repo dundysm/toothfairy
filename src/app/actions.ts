@@ -5,9 +5,8 @@ import { refresh } from "next/cache";
 import { redirect, unstable_rethrow } from "next/navigation";
 import { z } from "zod";
 import { schema as s } from "@/db";
-import { audit, requirePermission, type Ctx } from "@/lib/session";
+import { assertOpen, audit, requirePermission, type Ctx } from "@/lib/session";
 import { isISODate } from "@/lib/dates";
-import { parseMoney } from "@/lib/money";
 import { isValidTooth, normalizeSurfaces, quadrantOf } from "@/lib/teeth";
 import { searchPatients } from "@/server/queries";
 import { estimateEntries } from "@/server/plans";
@@ -343,6 +342,7 @@ export async function addChartEntry(input: z.input<typeof chartInput>): Promise<
         })
         .returning();
       if (c.status === "completed" && feeCents) {
+        assertOpen(ctx, ctx.today);
         await tx.insert(s.ledgerEntries).values({
           practiceId: ctx.practiceId,
           patientId: patient.id,
@@ -353,6 +353,7 @@ export async function addChartEntry(input: z.input<typeof chartInput>): Promise<
           description: describe(code.code, code.description, tooth, surfaces, area),
           providerId,
           chartEntryId: row.id,
+          createdBy: ctx.user.id,
         });
       }
       return row.id;
@@ -387,6 +388,7 @@ export async function completeChartEntries(entryIds: number[]): Promise<ActionRe
       .where(and(eq(s.chartEntries.practiceId, ctx.practiceId), inArray(s.chartEntries.id, ids)));
     if (rows.length !== ids.length) throw new Error("Some procedures were not found");
     if (rows.some((r) => r.entry.status !== "planned")) throw new Error("Only planned procedures can be completed");
+    if (rows.some((r) => r.entry.feeCents)) assertOpen(ctx, ctx.today);
 
     // snapshot insurance estimates before completing (per patient, in plan order)
     const snaps = new Map<number, { ins: number; ded: number }>();
@@ -413,6 +415,7 @@ export async function completeChartEntries(entryIds: number[]): Promise<ActionRe
             description: describe(code.code, code.description, entry.tooth, entry.surfaces, entry.area),
             providerId: entry.providerId,
             chartEntryId: entry.id,
+            createdBy: ctx.user.id,
           });
         }
       }
@@ -447,80 +450,6 @@ export async function deleteChartEntry(entryId: number): Promise<ActionResult> {
 
 // ---------------------------------------------------------------- ledger
 
-const paymentInput = z.object({
-  patientId: id,
-  kind: z.enum(["payment", "insurance_payment"]),
-  amount: z.string(),
-  method: z.enum(["cash", "check", "card", "eft", "other"]),
-  reference: optStr,
-  postedOn: isoDate,
-  description: optStr,
-});
-
-export async function postPayment(_prev: ActionResult | null, form: FormData): Promise<ActionResult> {
-  try {
-    const ctx = await requirePermission("ledger.post");
-    const p = paymentInput.parse(fd(form));
-    const cents = parseMoney(p.amount);
-    if (!cents) throw new Error("Enter an amount greater than zero");
-    const patient = await ownPatient(ctx, p.patientId);
-    const [row] = await ctx.db
-      .insert(s.ledgerEntries)
-      .values({
-        practiceId: ctx.practiceId,
-        patientId: patient.id,
-        guarantorId: patient.guarantorId ?? patient.id,
-        kind: p.kind,
-        amountCents: -cents,
-        postedOn: p.postedOn,
-        description: p.description ?? (p.kind === "insurance_payment" ? "Insurance payment" : "Patient payment"),
-        method: p.method,
-        reference: p.reference,
-      })
-      .returning();
-    await audit(ctx, "create", "ledger_entry", row.id, { kind: p.kind, amountCents: -cents });
-    refresh();
-    return { ok: true, id: row.id };
-  } catch (e) {
-    return fail(e);
-  }
-}
-
-const adjustmentInput = z.object({
-  patientId: id,
-  direction: z.enum(["credit", "debit"]),
-  amount: z.string(),
-  reason: z.string().trim().min(1, "Give a reason"),
-  postedOn: isoDate,
-});
-
-export async function postAdjustment(_prev: ActionResult | null, form: FormData): Promise<ActionResult> {
-  try {
-    const ctx = await requirePermission("ledger.post");
-    const a = adjustmentInput.parse(fd(form));
-    const cents = parseMoney(a.amount);
-    if (!cents) throw new Error("Enter an amount greater than zero");
-    const patient = await ownPatient(ctx, a.patientId);
-    const [row] = await ctx.db
-      .insert(s.ledgerEntries)
-      .values({
-        practiceId: ctx.practiceId,
-        patientId: patient.id,
-        guarantorId: patient.guarantorId ?? patient.id,
-        kind: "adjustment",
-        amountCents: a.direction === "credit" ? -cents : cents,
-        postedOn: a.postedOn,
-        description: a.reason,
-      })
-      .returning();
-    await audit(ctx, "create", "ledger_entry", row.id, { kind: "adjustment", amountCents: row.amountCents });
-    refresh();
-    return { ok: true, id: row.id };
-  } catch (e) {
-    return fail(e);
-  }
-}
-
 /** Ledger is append-only: a mistake is corrected with an equal and opposite entry. */
 export async function reverseLedgerEntry(entryId: number): Promise<ActionResult> {
   try {
@@ -532,6 +461,8 @@ export async function reverseLedgerEntry(entryId: number): Promise<ActionResult>
     if (!row) throw new Error("Not found");
     if (row.reversesId) throw new Error("This entry is itself a reversal");
     if (row.claimId) throw new Error(`This came from claim #${row.claimId} — open the claim and use Undo payment`);
+    if (row.paymentId) throw new Error(`This is part of payment #${row.paymentId} — void the payment instead`);
+    assertOpen(ctx, ctx.today);
     const [already] = await ctx.db.select({ id: s.ledgerEntries.id }).from(s.ledgerEntries).where(eq(s.ledgerEntries.reversesId, row.id));
     if (already) throw new Error("Already reversed");
 
@@ -550,6 +481,7 @@ export async function reverseLedgerEntry(entryId: number): Promise<ActionResult>
           providerId: row.providerId,
           chartEntryId: row.chartEntryId,
           reversesId: row.id,
+          createdBy: ctx.user.id,
         })
         .returning();
       // reversing a procedure charge puts the procedure back to planned

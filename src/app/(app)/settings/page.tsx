@@ -3,7 +3,8 @@ import type { Metadata } from "next";
 import { NoAccess } from "@/components/no-access";
 import { getContext } from "@/lib/session";
 import { listProviders } from "@/server/queries";
-import { PracticeForm, ProviderRow } from "./settings-forms";
+import { formatDate } from "@/lib/dates";
+import { BooksForm, PracticeForm, ProviderRow, StatementSettingsForm } from "./settings-forms";
 
 export const metadata: Metadata = { title: "Practice settings" };
 
@@ -37,6 +38,14 @@ async function Settings() {
             <ProviderRow key={pr.id} provider={{ id: pr.id, firstName: pr.firstName, lastName: pr.lastName, abbr: pr.abbr, npi: pr.npi, kind: pr.kind, color: pr.color }} />
           ))}
         </div>
+      </section>
+      <StatementSettingsForm message={p.statementMessage ?? ""} dueDays={p.statementDueDays} />
+      <section className="card p-4">
+        <h2 className="text-[13px] font-semibold">Closed days</h2>
+        <p className="mt-0.5 text-xs text-muted">
+          {p.closedThrough ? `The books are closed through ${formatDate(p.closedThrough)}. Nothing can be posted on or before that date.` : "No days have been closed. Billing staff close each day from the day sheet."}
+        </p>
+        {p.closedThrough && <BooksForm closedThrough={p.closedThrough} />}
       </section>
     </div>
   );

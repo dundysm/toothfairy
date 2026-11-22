@@ -14,7 +14,8 @@ export const PERMISSIONS = [
   "insurance.edit", // carriers, plans, patient coverage
   "ledger.view",
   "ledger.post", // payments and adjustments
-  "ledger.reverse",
+  "ledger.reverse", // reversals, voiding payments, refunds
+  "ledger.close", // end-of-day close (locks posting dates)
   "claims.manage", // create, send, void claims; post insurance payments (also needs ledger.post)
   "reports.view",
   "staff.manage",
@@ -33,7 +34,7 @@ export const ROLE_PERMISSIONS: Record<Role, readonly Permission[]> = {
   hygienist: clinical,
   assistant: clinical,
   front_desk: ["schedule.view", "schedule.edit", "patients.view", "patients.edit", "chart.view", "plans.edit", "insurance.edit", "ledger.view", "ledger.post", "claims.manage"],
-  billing: ["schedule.view", "patients.view", "patients.edit", "chart.view", "insurance.edit", "ledger.view", "ledger.post", "ledger.reverse", "claims.manage", "reports.view"],
+  billing: ["schedule.view", "patients.view", "patients.edit", "chart.view", "insurance.edit", "ledger.view", "ledger.post", "ledger.reverse", "ledger.close", "claims.manage", "reports.view"],
 };
 
 export const ROLE_LABEL: Record<Role, string> = {

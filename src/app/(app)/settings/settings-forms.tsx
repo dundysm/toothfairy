@@ -1,6 +1,7 @@
 "use client";
 
-import { useActionState } from "react";
+import { useActionState, useState, useTransition } from "react";
+import { reopenBooks, saveStatementSettings } from "@/app/billing-actions";
 import { updatePractice, updateProvider } from "@/app/practice-actions";
 
 type Practice = {
@@ -76,5 +77,55 @@ export function ProviderRow({ provider }: { provider: { id: number; firstName: s
       {state?.error && <span className="w-full text-[12px] text-danger">{state.error}</span>}
       {state?.ok && <span className="w-full text-[12px] text-accent">Saved.</span>}
     </form>
+  );
+}
+
+export function StatementSettingsForm({ message, dueDays }: { message: string; dueDays: number }) {
+  const [state, action, pending] = useActionState(saveStatementSettings, null);
+  return (
+    <form action={action} className="card grid grid-cols-4 gap-3 p-4">
+      <h2 className="col-span-4 text-[13px] font-semibold">Patient statements</h2>
+      <div className="col-span-3">
+        <label className="label" htmlFor="statementMessage">Default message</label>
+        <input id="statementMessage" name="statementMessage" className="input" defaultValue={message} placeholder="e.g. Thank you for choosing us. Questions about your bill? Call the office." />
+      </div>
+      <div>
+        <label className="label" htmlFor="statementDueDays">Payment due (days)</label>
+        <input id="statementDueDays" name="statementDueDays" className="input" inputMode="numeric" defaultValue={dueDays} />
+      </div>
+      <div className="col-span-4 flex items-center justify-end gap-3">
+        {state && !state.ok && <span className="text-[13px] text-danger">{state.error}</span>}
+        {state?.ok && <span className="text-[13px] text-accent">Saved.</span>}
+        <button className="btn btn-primary" disabled={pending}>{pending ? "Saving…" : "Save"}</button>
+      </div>
+    </form>
+  );
+}
+
+export function BooksForm({ closedThrough }: { closedThrough: string }) {
+  const [to, setTo] = useState("");
+  const [error, setError] = useState<string | null>(null);
+  const [pending, start] = useTransition();
+  return (
+    <div className="mt-3 flex flex-wrap items-end gap-2">
+      <div>
+        <label className="label" htmlFor="reopenTo">Reopen — keep closed through</label>
+        <input id="reopenTo" type="date" className="input" max={closedThrough} value={to} onChange={(e) => setTo(e.target.value)} />
+      </div>
+      <button
+        className="btn"
+        disabled={pending}
+        onClick={() => {
+          if (!confirm(to ? `Reopen every day after ${to}? This is recorded in the audit log.` : "Reopen all closed days? This is recorded in the audit log.")) return;
+          start(async () => {
+            const r = await reopenBooks(to || null);
+            setError(r.ok ? null : r.error);
+          });
+        }}
+      >
+        {to ? "Reopen later days" : "Reopen all"}
+      </button>
+      {error && <span className="text-[13px] text-danger">{error}</span>}
+    </div>
   );
 }

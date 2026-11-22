@@ -122,6 +122,8 @@ export async function getFamilyLedger(ctx: Ctx, guarantorId: number) {
       method: s.ledgerEntries.method,
       reference: s.ledgerEntries.reference,
       reversesId: s.ledgerEntries.reversesId,
+      paymentId: s.ledgerEntries.paymentId,
+      claimId: s.ledgerEntries.claimId,
       patientId: s.ledgerEntries.patientId,
       patientFirst: s.patients.firstName,
       providerAbbr: s.providers.abbr,

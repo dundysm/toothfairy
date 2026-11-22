@@ -5,7 +5,7 @@ import { redirect } from "next/navigation";
 import { connection } from "next/server";
 import { and, eq, isNull } from "drizzle-orm";
 import { getDb, schema as s } from "@/db";
-import { todayISO } from "./dates";
+import { formatDate, todayISO } from "./dates";
 import { roleCan, type Permission, type Role } from "./permissions";
 
 /*
@@ -102,6 +102,14 @@ export async function getContext(opts: { allowMustChange?: boolean } = {}) {
 }
 
 export type Ctx = Awaited<ReturnType<typeof getContext>>;
+
+/** End-of-day close: nothing may be posted on or before the closed date. */
+export function assertOpen(ctx: Ctx, postedOn: string) {
+  const closed = ctx.practice.closedThrough;
+  if (closed && postedOn <= closed) {
+    throw new Error(`The books are closed through ${formatDate(closed)}. Use a later date, or ask the owner to reopen the day.`);
+  }
+}
 
 export class PermissionError extends Error {}
 

@@ -42,6 +42,10 @@ export const practices = pgTable("practices", {
   zip: text("zip"),
   phone: text("phone"),
   submitterId: text("submitter_id"), // clearinghouse-assigned ID for electronic claims
+  // billing office
+  closedThrough: date("closed_through"), // end-of-day close: nothing may be posted on or before this date
+  statementMessage: text("statement_message"), // default message printed on patient statements
+  statementDueDays: integer("statement_due_days").notNull().default(21),
   createdAt: createdAt(),
 });
 
@@ -312,7 +316,8 @@ export const ledgerKind = pgEnum("ledger_kind", [
   "charge", // + completed procedure
   "payment", // - patient payment
   "insurance_payment", // - carrier payment
-  "adjustment", // +/- write-off, discount, refund
+  "adjustment", // +/- write-off, discount, finance charge
+  "refund", // + money returned to the patient out of a credit balance
 ]);
 
 export const ledgerEntries = pgTable(
@@ -333,13 +338,86 @@ export const ledgerEntries = pgTable(
     chartEntryId: integer("chart_entry_id").references(() => chartEntries.id),
     reversesId: integer("reverses_id").references((): AnyPgColumn => ledgerEntries.id),
     claimId: integer("claim_id").references((): AnyPgColumn => claims.id), // insurance payments + write-offs
+    paymentId: integer("payment_id").references((): AnyPgColumn => payments.id), // allocation of a received payment
+    createdBy: integer("created_by").references((): AnyPgColumn => users.id),
     createdAt: createdAt(),
   },
   (t) => [
+    index("ledger_payment").on(t.paymentId),
     index("ledger_guarantor").on(t.guarantorId),
     index("ledger_patient").on(t.patientId),
     index("ledger_posted").on(t.practiceId, t.postedOn),
   ],
+);
+
+// ---------------------------------------------------------------- payments, deposits, statements
+
+export const paymentSource = pgEnum("payment_source", ["patient", "insurance"]);
+
+/**
+ * Money received: one row per check / card swipe / EFT. Its ledger entries
+ * (payment_id) say how it was split across family members. Voiding reverses
+ * every allocation; the row stays for the deposit and audit trail.
+ */
+export const payments = pgTable(
+  "payments",
+  {
+    id: serial("id").primaryKey(),
+    practiceId: integer("practice_id").notNull().references(() => practices.id),
+    source: paymentSource("source").notNull(),
+    guarantorId: integer("guarantor_id").notNull().references(() => patients.id),
+    carrierId: integer("carrier_id").references(() => carriers.id),
+    claimId: integer("claim_id").references((): AnyPgColumn => claims.id),
+    method: text("method").notNull(), // cash, check, card, eft, other
+    reference: text("reference"), // check #, card last 4, EFT trace
+    amountCents: integer("amount_cents").notNull(), // positive
+    receivedOn: date("received_on").notNull(),
+    depositId: integer("deposit_id").references((): AnyPgColumn => deposits.id),
+    voidedAt: timestamp("voided_at", { withTimezone: true }),
+    voidedBy: integer("voided_by").references((): AnyPgColumn => users.id),
+    voidReason: text("void_reason"),
+    createdBy: integer("created_by").references((): AnyPgColumn => users.id),
+    createdAt: createdAt(),
+  },
+  (t) => [index("payments_guarantor").on(t.guarantorId), index("payments_undeposited").on(t.practiceId, t.depositId)],
+);
+
+export const deposits = pgTable("deposits", {
+  id: serial("id").primaryKey(),
+  practiceId: integer("practice_id").notNull().references(() => practices.id),
+  depositedOn: date("deposited_on").notNull(),
+  totalCents: integer("total_cents").notNull(),
+  itemCount: integer("item_count").notNull(),
+  note: text("note"),
+  createdBy: integer("created_by").references((): AnyPgColumn => users.id),
+  createdAt: createdAt(),
+});
+
+export type StatementLine = { postedOn: string; patient: string; description: string; amountCents: number };
+
+/** A statement is a snapshot: reprinting shows exactly what the patient was sent. */
+export const statements = pgTable(
+  "statements",
+  {
+    id: serial("id").primaryKey(),
+    practiceId: integer("practice_id").notNull().references(() => practices.id),
+    guarantorId: integer("guarantor_id").notNull().references(() => patients.id),
+    batch: text("batch"), // statements generated together share a batch id (for printing)
+    statementDate: date("statement_date").notNull(),
+    dueDate: date("due_date").notNull(),
+    periodStart: date("period_start").notNull(), // activity shown is after this date
+    previousBalanceCents: integer("previous_balance_cents").notNull(),
+    balanceCents: integer("balance_cents").notNull(),
+    pendingInsuranceCents: integer("pending_insurance_cents").notNull(),
+    amountDueCents: integer("amount_due_cents").notNull(),
+    aging: jsonb("aging").$type<{ current: number; d31_60: number; d61_90: number; over90: number }>().notNull(),
+    lines: jsonb("lines").$type<StatementLine[]>().notNull(),
+    message: text("message"),
+    method: text("method").notNull().default("print"),
+    createdBy: integer("created_by").references((): AnyPgColumn => users.id),
+    createdAt: createdAt(),
+  },
+  (t) => [index("statements_guarantor").on(t.guarantorId), index("statements_batch").on(t.practiceId, t.batch)],
 );
 
 // ---------------------------------------------------------------- insurance claims

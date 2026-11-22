@@ -23,6 +23,8 @@ import { PlansTab } from "./plans-tab";
 import { InsurancePanel } from "./insurance-panel";
 import { ClaimsTab } from "./claims-tab";
 import { getUnbilled, listClaims } from "@/server/claims";
+import { guarantorStatements, pendingInsuranceByGuarantor } from "@/server/billing";
+import { openChargesByPatient } from "@/lib/allocate";
 import { getCoverage, getCoverageInputs, getPlans, listFeeSchedules, listInsurancePlans } from "@/server/plans";
 
 const TABS = [
@@ -154,9 +156,18 @@ async function PatientView({ params, searchParams }: Pick<Props, "params" | "sea
             canReverse={ctx.can("ledger.reverse")}
             key={patient.id}
             patientId={patient.id}
-            family={family.map((f) => ({ id: f.id, name: `${f.firstName} ${f.lastName}` }))}
+            guarantorId={guarantorId}
+            family={family.map((f) => ({
+              id: f.id,
+              name: `${f.firstName} ${f.lastName}`,
+              balanceCents: ledger.entries.filter((e) => e.patientId === f.id).reduce((a, e) => a + e.amountCents, 0),
+            }))}
+            members={openChargesByPatient(ledger.entries)}
             entries={ledger.entries}
             aging={ledger.aging}
+            pendingInsuranceCents={(await pendingInsuranceByGuarantor(ctx, [guarantorId])).get(guarantorId) ?? 0}
+            statements={await guarantorStatements(ctx, guarantorId)}
+            closedThrough={ctx.practice.closedThrough}
             today={ctx.today}
             guarantorName={`${guarantor.firstName} ${guarantor.lastName}`}
           />

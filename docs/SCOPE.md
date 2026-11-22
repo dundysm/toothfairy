@@ -67,12 +67,12 @@ Status key: ✅ built · 🟡 partial · ⬜ not started
 | Feature | Status |
 |---|---|
 | Account ledger: charges (completed procedures), payments, adjustments, credits | ✅ |
-| Guarantor balance, aging (0-30/31-60/61-90/90+) | 🟡 |
-| Payment posting (cash, check, card), split payments across family members | 🟡 |
+| Guarantor balance, aging (0-30/31-60/61-90/90+) | ✅ |
+| Payment posting (cash, check, card), split payments across family members, receipts, voids, refunds | ✅ |
 | Card processing integration (Stripe / processor-agnostic) | ⬜ |
-| Patient statements (print + email + text-to-pay) | ⬜ |
+| Patient statements (print ✅; email + text-to-pay ⬜) | 🟡 |
 | Payment plans, finance charges, collections workflow | ⬜ |
-| Day sheet / end-of-day close, deposit slip | ⬜ |
+| Day sheet / end-of-day close, deposit slip | ✅ |
 
 ### 1.7 Insurance
 | Feature | Status |
@@ -97,7 +97,7 @@ Status key: ✅ built · 🟡 partial · ⬜ not started
 | Feature | Status |
 |---|---|
 | Production & collections by provider/date/location | 🟡 |
-| Day sheet, A/R aging, insurance aging | ⬜ |
+| Day sheet, A/R aging, insurance aging | ✅ |
 | Scheduled vs. actual production, hygiene reappointment rate, case acceptance | ⬜ |
 | Custom report builder / CSV export | ⬜ |
 
@@ -137,7 +137,7 @@ Status key: ✅ built · 🟡 partial · ⬜ not started
 2. ~~Auth, roles, audit viewer~~ (done), MFA, practice setup screens.
 3. ~~Treatment plans + insurance estimates; fee schedules per plan~~ (done; still to do: frequency limits, waiting periods, tx-plan follow-up list).
 4. ~~Claims~~ (done: create, check, print, 837D, EOB posting, secondary, pre-auth; still to do: clearinghouse transmission, 835 ERA import, corrected claims, attachments).
-5. Payments (card processor), statements, day sheet / end of day.
+5. ~~Payments, statements, day sheet / end of day~~ (done: family split payments, receipts, voids, refunds, deposits, printed statement runs, day sheet with A/R proof, closing days; still to do: card processor, emailed/texted statements with pay links, payment plans, finance charges, collections).
 6. Perio chart, clinical notes with templates, documents.
 7. Recall system, reminders, two-way texting, online booking, intake forms.
 8. Reports.

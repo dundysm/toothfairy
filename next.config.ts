@@ -6,7 +6,10 @@ const nextConfig: NextConfig = {
   // PGlite ships a WASM Postgres; load it from node_modules, don't bundle it.
   serverExternalPackages: ["@electric-sql/pglite"],
   async redirects() {
-    return [{ source: "/", destination: "/schedule", permanent: false }];
+    return [
+      { source: "/", destination: "/schedule", permanent: false },
+      { source: "/billing", destination: "/billing/day-sheet", permanent: false },
+    ];
   },
   turbopack: {
     rules: {

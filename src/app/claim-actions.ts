@@ -8,7 +8,7 @@ import { schema as s } from "@/db";
 import { blocking, checkClaim } from "@/lib/claim-check";
 import { estimate } from "@/lib/estimate";
 import { parseMoney } from "@/lib/money";
-import { audit, requirePermission, type Ctx } from "@/lib/session";
+import { assertOpen, audit, requirePermission, type Ctx } from "@/lib/session";
 import { getClaim, getUnbilled } from "@/server/claims";
 import { estimateEntries, getCoverageInputs, getPlans } from "@/server/plans";
 
@@ -192,7 +192,7 @@ const cents = (v: string | undefined, label: string) => {
  * Primary claims also replace the procedure's estimate snapshot with what was actually paid,
  * so "benefits used this year" becomes real.
  */
-export async function postClaimPayment(input: { claimId: number; paidOn: string; reference: string; lines: z.input<typeof lineInput>[] }): Promise<ClaimResult> {
+export async function postClaimPayment(input: { claimId: number; paidOn: string; reference: string; method?: string; lines: z.input<typeof lineInput>[] }): Promise<ClaimResult> {
   try {
     const ctx = await requirePermission("claims.manage");
     if (!ctx.can("ledger.post")) throw new Error("Your role can't post payments");
@@ -201,6 +201,8 @@ export async function postClaimPayment(input: { claimId: number; paidOn: string;
     if (!["sent", "accepted"].includes(c.status)) throw new Error(c.status === "draft" ? "Mark the claim as sent first" : `Claim is ${c.status}`);
     const paidOn = z.string().regex(/^\d{4}-\d{2}-\d{2}$/, "Payment date is required").parse(input.paidOn);
     const reference = z.string().trim().max(60).parse(input.reference ?? "") || null;
+    const method = z.enum(["eft", "check", "card", "other"]).default("eft").parse(input.method || undefined);
+    assertOpen(ctx, paidOn);
     const lines = z.array(lineInput).parse(input.lines);
 
     const dbLines = await ctx.db.select().from(s.claimLines).where(eq(s.claimLines.claimId, c.id));
@@ -232,9 +234,15 @@ export async function postClaimPayment(input: { claimId: number; paidOn: string;
           await tx.update(s.chartEntries).set({ insEstimateCents: p.paid, dedAppliedCents: p.deductible }).where(eq(s.chartEntries.id, p.dl.chartEntryId));
         }
       }
-      const base = { practiceId: ctx.practiceId, patientId: patient.id, guarantorId: patient.guarantorId ?? patient.id, postedOn: paidOn, claimId: c.id, providerId: c.providerId };
+      const guarantorId = patient.guarantorId ?? patient.id;
+      const base = { practiceId: ctx.practiceId, patientId: patient.id, guarantorId, postedOn: paidOn, claimId: c.id, providerId: c.providerId, createdBy: ctx.user.id };
       if (totalPaid > 0) {
-        await tx.insert(s.ledgerEntries).values({ ...base, kind: "insurance_payment", amountCents: -totalPaid, description: `${carrier.name} payment — claim #${c.id}`, method: "eft", reference });
+        // the check / EFT itself, so it can go on a deposit
+        const [pay] = await tx
+          .insert(s.payments)
+          .values({ practiceId: ctx.practiceId, source: "insurance", guarantorId, carrierId: carrier.id, claimId: c.id, method, reference, amountCents: totalPaid, receivedOn: paidOn, createdBy: ctx.user.id })
+          .returning({ id: s.payments.id });
+        await tx.insert(s.ledgerEntries).values({ ...base, kind: "insurance_payment", amountCents: -totalPaid, description: `${carrier.name} payment — claim #${c.id}`, method, reference, paymentId: pay.id });
       }
       if (totalWriteoff > 0) {
         await tx.insert(s.ledgerEntries).values({ ...base, kind: "adjustment", amountCents: -totalWriteoff, description: `Insurance write-off — claim #${c.id}` });
@@ -266,7 +274,12 @@ export async function undoClaimPayment(claimId: number): Promise<ClaimResult> {
       (await ctx.db.select({ r: s.ledgerEntries.reversesId }).from(s.ledgerEntries).where(eq(s.ledgerEntries.claimId, c.id))).map((x) => x.r),
     );
     const lines = await ctx.db.select().from(s.claimLines).where(eq(s.claimLines.claimId, c.id));
+    assertOpen(ctx, ctx.today);
     await ctx.db.transaction(async (tx) => {
+      await tx
+        .update(s.payments)
+        .set({ voidedAt: new Date(), voidedBy: ctx.user.id, voidReason: "Claim payment undone" })
+        .where(and(eq(s.payments.claimId, c.id), isNull(s.payments.voidedAt)));
       for (const e of entries) {
         if (reversed.has(e.id)) continue;
         await tx.insert(s.ledgerEntries).values({
@@ -278,7 +291,9 @@ export async function undoClaimPayment(claimId: number): Promise<ClaimResult> {
           postedOn: ctx.today,
           description: `Reversal: ${e.description}`,
           claimId: c.id,
+          paymentId: e.paymentId,
           reversesId: e.id,
+          createdBy: ctx.user.id,
         });
       }
       for (const l of lines) {

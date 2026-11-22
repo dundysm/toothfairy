@@ -1,4 +1,4 @@
-import { asc, count, eq } from "drizzle-orm";
+import { and, asc, count, eq, inArray, isNull, lt } from "drizzle-orm";
 import type { PgDatabase } from "drizzle-orm/pg-core";
 import * as s from "./schema";
 import { addDays, todayISO } from "../lib/dates";
@@ -245,15 +245,25 @@ export async function seedIfEmpty(db: AnyDb): Promise<void> {
         const r = rand();
         if (r < 0.8) {
           const paid = r < 0.55 ? total : Math.round(total * 0.6);
+          const fromInsurance = rand() < 0.5;
+          const method = fromInsurance ? pick(["eft", "check"]) : pick(["card", "cash", "check"]);
+          const payDay = [addDays(day, Math.floor(rand() * 20)), today].sort()[0]; // never in the future
+          const reference = method === "check" ? String(1000 + Math.floor(rand() * 9000)) : null;
+          const [pay] = await tx
+            .insert(s.payments)
+            .values({ practiceId: P, source: fromInsurance ? "insurance" : "patient", guarantorId: p.guarantorId!, method, reference, amountCents: paid, receivedOn: payDay })
+            .returning({ id: s.payments.id });
           await tx.insert(s.ledgerEntries).values({
             practiceId: P,
             patientId: p.id,
             guarantorId: p.guarantorId!,
-            kind: rand() < 0.5 ? "payment" : "insurance_payment",
+            kind: fromInsurance ? "insurance_payment" : "payment",
             amountCents: -paid,
-            postedOn: addDays(day, Math.floor(rand() * 20)),
-            description: "Payment",
-            method: pick(["card", "cash", "check"]),
+            postedOn: payDay,
+            description: fromInsurance ? "Insurance payment" : "Patient payment",
+            method,
+            reference,
+            paymentId: pay.id,
           });
         }
       }
@@ -364,6 +374,28 @@ export async function seedDemoExtras(db: AnyDb): Promise<void> {
   const [practice] = await db.select().from(s.practices).orderBy(asc(s.practices.id)).limit(1);
   if (!practice) return;
   const P = practice.id;
+
+  // 0) billing office history: everything received before yesterday was deposited that day
+  if (!practice.statementMessage) {
+    await db.update(s.practices).set({ statementMessage: "Thank you for choosing Demo Family Dental. Questions about your bill? Call the office — we are happy to help." }).where(eq(s.practices.id, P));
+  }
+  const [anyDeposit] = await db.select({ id: s.deposits.id }).from(s.deposits).where(eq(s.deposits.practiceId, P)).limit(1);
+  if (!anyDeposit) {
+    const cutoff = addDays(todayISO(practice.timezone), -1);
+    const old = await db
+      .select()
+      .from(s.payments)
+      .where(and(eq(s.payments.practiceId, P), isNull(s.payments.depositId), isNull(s.payments.voidedAt), lt(s.payments.receivedOn, cutoff)));
+    const byDay = new Map<string, typeof old>();
+    for (const pay of old) byDay.set(pay.receivedOn, [...(byDay.get(pay.receivedOn) ?? []), pay]);
+    for (const [day, list] of [...byDay.entries()].sort()) {
+      const [d] = await db
+        .insert(s.deposits)
+        .values({ practiceId: P, depositedOn: day, totalCents: list.reduce((a, x) => a + x.amountCents, 0), itemCount: list.length, note: "Demo history" })
+        .returning({ id: s.deposits.id });
+      await db.update(s.payments).set({ depositId: d.id }).where(inArray(s.payments.id, list.map((x) => x.id)));
+    }
+  }
 
   // 1) a PPO fee schedule (~80% of UCR, rounded to $5) on the second carrier's plan
   const schedules = await db.select().from(s.feeSchedules).where(eq(s.feeSchedules.practiceId, P));

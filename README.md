@@ -31,7 +31,7 @@ All share the password `demo-toothfairy-2026` (defined in `src/db/seed.ts`).
 | dentist@demo.test | Dentist — clinical + reports |
 | hygienist@demo.test | Hygienist — clinical, view ledger |
 | frontdesk@demo.test | Front desk — schedule, patients, post payments; chart view-only |
-| billing@demo.test | Billing — ledger incl. reversals, reports; chart view-only |
+| billing@demo.test | Billing — ledger incl. voids / refunds, deposits, statements, closing days, reports; chart view-only |
 
 A fresh production database (`TOOTHFAIRY_SEED=0`) has no users: the first visit
 goes to `/setup` to create the real owner, and the owner adds staff from the
@@ -75,6 +75,15 @@ startup.
   patient + insurance payments; credit/debit adjustments; append-only with
   reversals (reversing a procedure charge puts it back on the treatment plan);
   FIFO aging 0-30 / 31-60 / 61-90 / 90+.
+- **Billing office** — take a payment once and split it across the family
+  (oldest balance first, one person, or custom amounts), printable receipts,
+  void a payment (bounced check / chargeback) in one step, refund a credit
+  balance; deposits group undeposited checks and cash into a printable slip
+  (insurance checks from EOBs included); statement runs pick accounts by
+  amount due (net of pending insurance), skip recently-billed ones, and print
+  one page per family with aging and a remittance stub; day sheet proves
+  opening A/R + activity = closing A/R and shows money received by method;
+  close a day so nothing can be back-dated into it (owner can reopen, audited).
 - **Reports** — production by provider, collections by source and method, A/R
   aging across all accounts, for any date range.
 - **Sign-in & roles** — email + password (scrypt), server-side sessions you

@@ -228,6 +228,7 @@ function PaymentForm(props: {
   const { claimId, lines, today, pending, onSubmit, onCancel } = props;
   const [paidOn, setPaidOn] = useState(today);
   const [reference, setReference] = useState("");
+  const [method, setMethod] = useState("eft");
   const [rows, setRows] = useState(() =>
     Object.fromEntries(lines.map((l) => [l.id, { paid: dollars(l.expectedCents), writeoff: "", deductible: "", denialReason: "" }])),
   );
@@ -241,7 +242,7 @@ function PaymentForm(props: {
       className="card flex flex-col gap-3 p-4"
       onSubmit={(e) => {
         e.preventDefault();
-        onSubmit({ claimId, paidOn, reference, lines: lines.map((l) => ({ lineId: l.id, ...rows[l.id] })) });
+        onSubmit({ claimId, paidOn, reference, method, lines: lines.map((l) => ({ lineId: l.id, ...rows[l.id] })) });
       }}
     >
       <h2 className="text-[13px] font-semibold">Post payment from the EOB</h2>
@@ -251,8 +252,17 @@ function PaymentForm(props: {
           <label className="label" htmlFor="paidOn">Payment date</label>
           <input id="paidOn" type="date" className="input" value={paidOn} onChange={(e) => setPaidOn(e.target.value)} required />
         </div>
+        <div>
+          <label className="label" htmlFor="pmethod">Paid by</label>
+          <select id="pmethod" className="input" value={method} onChange={(e) => setMethod(e.target.value)}>
+            <option value="eft">EFT</option>
+            <option value="check">Check</option>
+            <option value="card">Virtual card</option>
+            <option value="other">Other</option>
+          </select>
+        </div>
         <div className="flex-1">
-          <label className="label" htmlFor="ref">Check # / EFT trace</label>
+          <label className="label" htmlFor="ref">{method === "check" ? "Check #" : "EFT trace / reference"}</label>
           <input id="ref" className="input" value={reference} onChange={(e) => setReference(e.target.value)} />
         </div>
       </div>
