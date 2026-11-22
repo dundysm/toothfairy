@@ -1,0 +1,68 @@
+/*
+ * Everything a dental claim needs, gathered in one plain object.
+ * Used by the claim checker, the printable claim, and the 837D generator.
+ * Money in cents, dates YYYY-MM-DD.
+ */
+
+export type Person = {
+  firstName: string;
+  lastName: string;
+  birthDate: string | null;
+  sex: "F" | "M" | "X" | "U";
+  address1: string | null;
+  city: string | null;
+  state: string | null;
+  zip: string | null;
+};
+
+export type ClaimLineData = {
+  lineNo: number;
+  code: string;
+  description: string;
+  treatmentArea: "mouth" | "tooth" | "surface" | "quadrant" | "arch";
+  tooth: string | null;
+  surfaces: string | null;
+  area: string | null; // UR/UL/LL/LR/U/L
+  serviceDate: string | null;
+  feeCents: number;
+  priorPaidCents: number | null; // secondary claims: primary's payment on this line
+};
+
+export type ClaimData = {
+  id: number;
+  kind: "claim" | "predetermination";
+  ordinal: 1 | 2;
+  practice: {
+    name: string;
+    billingName: string | null;
+    taxId: string | null;
+    npi: string | null;
+    address1: string | null;
+    city: string | null;
+    state: string | null;
+    zip: string | null;
+    phone: string | null;
+    submitterId: string | null;
+  };
+  provider: { firstName: string; lastName: string; npi: string | null } | null;
+  payer: { name: string; payerId: string | null; address: string | null };
+  groupNumber: string | null;
+  employer: string | null;
+  memberId: string | null;
+  relationship: "self" | "spouse" | "child" | "other";
+  subscriber: Person;
+  patient: Person & { chartNo: string };
+  otherCoverage: {
+    // secondary claims: the primary payer and what it paid
+    payerName: string;
+    payerId: string | null;
+    memberId: string | null;
+    groupNumber: string | null;
+    relationship: "self" | "spouse" | "child" | "other";
+    subscriber: Person;
+    paidCents: number;
+  } | null;
+  lines: ClaimLineData[];
+};
+
+export const totalFee = (c: ClaimData) => c.lines.reduce((a, l) => a + l.feeCents, 0);

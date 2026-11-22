@@ -1,0 +1,23 @@
+import { NextResponse, type NextRequest } from "next/server";
+
+/*
+ * Optimistic gate only: no cookie -> send to /login. The real check (session
+ * row exists, not revoked, not expired, user active, role allows it) happens
+ * in getContext() on every page render and server action.
+ */
+
+const PUBLIC = ["/login", "/setup"];
+
+export function proxy(req: NextRequest) {
+  const { pathname, search } = req.nextUrl;
+  if (PUBLIC.some((p) => pathname === p || pathname.startsWith(p + "/"))) return NextResponse.next();
+  if (req.cookies.has("tf_session")) return NextResponse.next();
+  const url = req.nextUrl.clone();
+  url.pathname = "/login";
+  url.search = pathname === "/" || pathname === "/schedule" ? "" : `?next=${encodeURIComponent(pathname + search)}`;
+  return NextResponse.redirect(url);
+}
+
+export const config = {
+  matcher: ["/((?!_next/static|_next/image|favicon.ico|.*\\.(?:svg|png|jpg|ico|webp)$).*)"],
+};

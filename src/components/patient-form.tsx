@@ -1,0 +1,119 @@
+"use client";
+
+import { useActionState } from "react";
+import type { ActionResult } from "@/app/actions";
+
+type Patient = {
+  id?: number;
+  firstName?: string;
+  lastName?: string;
+  preferredName?: string | null;
+  birthDate?: string | null;
+  sex?: string;
+  phone?: string | null;
+  email?: string | null;
+  address1?: string | null;
+  city?: string | null;
+  state?: string | null;
+  zip?: string | null;
+  primaryProviderId?: number | null;
+  medicalAlerts?: string | null;
+  allergies?: string | null;
+  notes?: string | null;
+};
+
+export function PatientForm(props: {
+  action: (prev: ActionResult | null, form: FormData) => Promise<ActionResult>;
+  providers: { id: number; label: string }[];
+  patient?: Patient;
+  guarantor?: { id: number; name: string } | null;
+  submitLabel: string;
+  readOnly?: boolean;
+}) {
+  const { action, providers, patient = {}, guarantor, submitLabel, readOnly = false } = props;
+  const [state, formAction, pending] = useActionState(action, null);
+
+  const field = (name: keyof Patient, label: string, opts: { type?: string; span?: number; placeholder?: string } = {}) => (
+    <div style={{ gridColumn: `span ${opts.span ?? 1}` }}>
+      <label className="label" htmlFor={name}>{label}</label>
+      <input id={name} name={name} type={opts.type ?? "text"} className="input" defaultValue={(patient[name] as string | undefined) ?? ""} placeholder={opts.placeholder} />
+    </div>
+  );
+
+  return (
+    <form action={formAction} className="card max-w-3xl p-5">
+      {patient.id && <input type="hidden" name="id" value={patient.id} />}
+      {/* disabled fieldset makes every control read-only for roles without patients.edit */}
+      <fieldset disabled={readOnly} className="contents">
+      <input type="hidden" name="guarantorId" value={guarantor?.id ?? ""} />
+      {guarantor && (
+        <p className="mb-4 rounded-md bg-accent-soft px-3 py-2 text-[13px] text-accent">
+          Adding to the family of <strong>{guarantor.name}</strong> (guarantor pays the account).
+        </p>
+      )}
+
+      <fieldset className="grid grid-cols-4 gap-3">
+        <legend className="mb-2 text-xs font-semibold tracking-wide text-muted uppercase">Patient</legend>
+        {field("firstName", "First name *")}
+        {field("lastName", "Last name *")}
+        {field("preferredName", "Preferred name")}
+        {field("birthDate", "Birth date", { type: "date" })}
+        <div>
+          <label className="label" htmlFor="sex">Sex</label>
+          <select id="sex" name="sex" className="input" defaultValue={patient.sex ?? "U"}>
+            <option value="F">Female</option>
+            <option value="M">Male</option>
+            <option value="X">Non-binary</option>
+            <option value="U">Unspecified</option>
+          </select>
+        </div>
+        <div style={{ gridColumn: "span 2" }}>
+          <label className="label" htmlFor="primaryProviderId">Primary provider</label>
+          <select id="primaryProviderId" name="primaryProviderId" className="input" defaultValue={patient.primaryProviderId ?? ""}>
+            <option value="">—</option>
+            {providers.map((p) => <option key={p.id} value={p.id}>{p.label}</option>)}
+          </select>
+        </div>
+      </fieldset>
+
+      <fieldset className="mt-5 grid grid-cols-4 gap-3">
+        <legend className="mb-2 text-xs font-semibold tracking-wide text-muted uppercase">Contact</legend>
+        {field("phone", "Phone", { type: "tel" })}
+        {field("email", "Email", { type: "email", span: 2 })}
+        <div />
+        {field("address1", "Address", { span: 2 })}
+        {field("city", "City")}
+        <div className="grid grid-cols-2 gap-2">
+          {field("state", "State")}
+          {field("zip", "ZIP")}
+        </div>
+      </fieldset>
+
+      <fieldset className="mt-5 grid grid-cols-2 gap-3">
+        <legend className="mb-2 text-xs font-semibold tracking-wide text-muted uppercase">Medical</legend>
+        <div>
+          <label className="label" htmlFor="medicalAlerts">Medical alerts (shown in red everywhere)</label>
+          <textarea id="medicalAlerts" name="medicalAlerts" rows={2} className="input" defaultValue={patient.medicalAlerts ?? ""} placeholder="e.g. Premedicate — joint replacement" />
+        </div>
+        <div>
+          <label className="label" htmlFor="allergies">Allergies</label>
+          <textarea id="allergies" name="allergies" rows={2} className="input" defaultValue={patient.allergies ?? ""} />
+        </div>
+        <div className="col-span-2">
+          <label className="label" htmlFor="notes">Notes</label>
+          <textarea id="notes" name="notes" rows={2} className="input" defaultValue={patient.notes ?? ""} />
+        </div>
+      </fieldset>
+
+      {state && !state.ok && <p className="mt-4 text-[13px] text-danger">{state.error}</p>}
+      {state?.ok && <p className="mt-4 text-[13px] text-accent">Saved.</p>}
+
+      </fieldset>
+      {!readOnly && (
+        <div className="mt-5 flex justify-end">
+          <button className="btn btn-primary" disabled={pending}>{pending ? "Saving…" : submitLabel}</button>
+        </div>
+      )}
+    </form>
+  );
+}

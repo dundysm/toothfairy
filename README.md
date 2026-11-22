@@ -1,0 +1,107 @@
+# Toothfairy
+
+A dental practice management system built to replace Dentrix end to end:
+scheduling, family file, clinical charting, treatment planning, ledger and
+billing, insurance, reporting.
+
+Full feature map and build order: [docs/SCOPE.md](docs/SCOPE.md).
+
+## Run it
+
+```bash
+npm install
+npm run dev -- --port 3100
+npm test          # estimate engine, claim checker, 837D unit tests
+```
+
+Open http://localhost:3100. No database to install: dev uses PGlite (Postgres
+compiled to WASM) stored in `.data/pglite`. On first request it migrates and
+loads a demo practice (4 chairs, 4 providers, ~25 patients in families, a week
+of appointments, history, balances).
+
+Reset the demo: stop the server and delete `.data/`.
+
+### Demo sign-ins (dev seed only)
+
+All share the password `demo-toothfairy-2026` (defined in `src/db/seed.ts`).
+
+| Email | Role |
+|---|---|
+| owner@demo.test | Owner / admin — everything, incl. staff + audit log |
+| dentist@demo.test | Dentist — clinical + reports |
+| hygienist@demo.test | Hygienist — clinical, view ledger |
+| frontdesk@demo.test | Front desk — schedule, patients, post payments; chart view-only |
+| billing@demo.test | Billing — ledger incl. reversals, reports; chart view-only |
+
+A fresh production database (`TOOTHFAIRY_SEED=0`) has no users: the first visit
+goes to `/setup` to create the real owner, and the owner adds staff from the
+Staff screen with one-time passwords.
+
+Production: set `DATABASE_URL` to a real Postgres; the same migrations run on
+startup.
+
+## What works today
+
+- **Scheduler** — day view by chair; click a slot to book (patient typeahead);
+  drag to move; double-booking blocked; status flow scheduled → confirmed →
+  arrived → seated → complete (or broken / cancelled); medical alerts flagged.
+- **Patients** — search by name, phone, chart #, DOB; create / edit; families
+  with a guarantor who owns the account; medical alerts and allergies shown in
+  red/orange everywhere.
+- **Chart** — odontogram (permanent + primary), 5-surface tooth maps oriented
+  correctly per tooth, chart conditions / existing work / treatment plan /
+  completed work; composites auto-code from surface count and tooth position;
+  complete planned work in batches.
+- **Treatment plans** — several plans per patient (alternates compare side by
+  side), phases, move procedures between plans/phases; per-line insurance
+  estimate; patient signs on screen (signature + the estimate they saw are
+  stored); printable presentation; plans close themselves when all work is done.
+- **Insurance** — carriers, employer group plans, coverage % by category,
+  deductible (waivable per category), annual max, PPO fee schedules; primary +
+  secondary per patient with subscriber/relationship; "benefits used" from
+  procedures completed this year plus amounts used elsewhere. Estimate engine
+  (`src/lib/estimate.ts`, unit-tested): PPO allowed fee + write-off,
+  deductible, coverage %, annual max cap, secondary coordination of benefits.
+- **Claims** — bill completed procedures (one claim per treating dentist, or
+  batch-bill everything); claim checker blocks what payers reject (NPI check
+  digit, member ID, tooth/surface, address...); printable claim with ADA-form
+  fields; 837D file download for a clearinghouse; post EOBs line by line
+  (paid / write-off / deductible / denial) straight to the ledger; undo a
+  payment; automatic secondary claims with primary's payment (COB);
+  pre-authorizations from a treatment plan; outstanding claims + insurance
+  aging. Practice settings hold billing identity (NPI, EIN, address) and
+  provider NPIs.
+- **Ledger** — family account; completing a procedure posts the charge;
+  patient + insurance payments; credit/debit adjustments; append-only with
+  reversals (reversing a procedure charge puts it back on the treatment plan);
+  FIFO aging 0-30 / 31-60 / 61-90 / 90+.
+- **Reports** — production by provider, collections by source and method, A/R
+  aging across all accounts, for any date range.
+- **Sign-in & roles** — email + password (scrypt), server-side sessions you
+  can revoke, 60-min idle / 12-h absolute logoff, lockout after 5 failed
+  attempts, one-time passwords for new staff, forced change on first sign-in.
+  Six roles (owner, dentist, hygienist, assistant, front desk, billing) mapped
+  to permissions in `src/lib/permissions.ts`; every server action checks its
+  permission, pages show "no access" and hide controls the role can't use.
+- **Staff screen** — add staff, change role / provider link, reset password,
+  sign out everywhere, deactivate (history kept), role-permission matrix.
+- **Audit log** — every sign-in (and failed attempt), patient record view, and
+  change: who, what, when; filterable screen for owners.
+
+## Code map
+
+| Path | What |
+|---|---|
+| `src/db/schema.ts` | Every table. Read the conventions at the top. |
+| `src/db/seed.ts` | Demo practice. |
+| `src/app/actions.ts` | All writes (server actions): validate → tenant check → mutate → audit. |
+| `src/server/queries.ts` | All reads, tenant-scoped. |
+| `src/lib/session.ts` | Request context (practice + actor). Auth plugs in here. |
+| `src/lib/aging.ts`, `teeth.ts`, `money.ts`, `dates.ts` | Pure domain logic. |
+| `drizzle/` | SQL migrations (`npx drizzle-kit generate` after schema changes). |
+
+## Before a real practice uses this
+
+Not optional. See SCOPE §4: auth and roles, licensed CDT codes, a
+clearinghouse contract for claims/eligibility, a card processor, HIPAA BAAs,
+encrypted backups, and Dentrix data migration.

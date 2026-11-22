@@ -1,0 +1,256 @@
+import { Suspense } from "react";
+import Link from "next/link";
+import { notFound } from "next/navigation";
+import { updatePatient } from "@/app/actions";
+import { PatientForm } from "@/components/patient-form";
+import { audit, getContext } from "@/lib/session";
+import { NoAccess } from "@/components/no-access";
+import { ageFrom, formatDate, minToLabel } from "@/lib/dates";
+import { money } from "@/lib/money";
+import { APPT_STATUS } from "@/lib/status";
+import {
+  getChart,
+  getFamily,
+  getFamilyLedger,
+  getPatient,
+  getPatientAppointments,
+  listCodesWithFees,
+  listProviders,
+} from "@/server/queries";
+import { ChartTab } from "./chart-tab";
+import { LedgerTab } from "./ledger-tab";
+import { PlansTab } from "./plans-tab";
+import { InsurancePanel } from "./insurance-panel";
+import { ClaimsTab } from "./claims-tab";
+import { getUnbilled, listClaims } from "@/server/claims";
+import { getCoverage, getCoverageInputs, getPlans, listFeeSchedules, listInsurancePlans } from "@/server/plans";
+
+const TABS = [
+  { key: "chart", label: "Chart" },
+  { key: "plans", label: "Treatment plans" },
+  { key: "ledger", label: "Ledger" },
+  { key: "claims", label: "Claims" },
+  { key: "appointments", label: "Appointments" },
+  { key: "family", label: "Family & insurance" },
+  { key: "info", label: "Patient info" },
+] as const;
+
+type Props = PageProps<"/patients/[id]">;
+
+export default function PatientPage({ params, searchParams }: Props) {
+  return (
+    <Suspense fallback={<div className="p-6 text-muted">Loading patient…</div>}>
+      <PatientView params={params} searchParams={searchParams} />
+    </Suspense>
+  );
+}
+
+async function PatientView({ params, searchParams }: Pick<Props, "params" | "searchParams">) {
+  const [{ id }, sp] = await Promise.all([params, searchParams]);
+  const patientId = Number(id);
+  if (!Number.isInteger(patientId) || patientId <= 0) notFound();
+  const ctx = await getContext();
+  if (!ctx.can("patients.view")) return <NoAccess role={ctx.user.role} what="patients" />;
+  const patient = await getPatient(ctx, patientId);
+  if (!patient) notFound();
+
+  const tab = TABS.some((t) => t.key === sp.tab) ? (sp.tab as (typeof TABS)[number]["key"]) : "chart";
+  const guarantorId = patient.guarantorId ?? patient.id;
+  const family = await getFamily(ctx, guarantorId);
+  const guarantor = family.find((f) => f.id === guarantorId) ?? patient;
+  const ledger = await getFamilyLedger(ctx, guarantorId);
+  const providers = await listProviders(ctx);
+  const insurance = await getCoverage(ctx, patient.id);
+  const age = ageFrom(patient.birthDate, ctx.today);
+  const provider = providers.find((p) => p.id === patient.primaryProviderId);
+  // HIPAA access log: who opened which record, and which part
+  await audit(ctx, "view", "patient", patient.id, { tab });
+  const canEditPatients = ctx.can("patients.edit");
+
+  return (
+    <div className="flex flex-col">
+      {/* header */}
+      <header className="border-b border-line bg-panel px-6 pt-4">
+        <Link href="/patients" className="text-xs text-muted hover:underline">← Patients</Link>
+        <div className="mt-1 flex flex-wrap items-start gap-x-8 gap-y-2">
+          <div>
+            <h1 className="text-[20px] font-semibold tracking-tight">
+              {patient.firstName} {patient.lastName}
+              {patient.preferredName && <span className="ml-2 text-[15px] font-normal text-muted">“{patient.preferredName}”</span>}
+            </h1>
+            <div className="text-[13px] text-muted">
+              Chart #{patient.chartNo} · {formatDate(patient.birthDate)}{age !== null && ` (${age})`} · {patient.sex} · {patient.phone ?? "no phone"}
+            </div>
+          </div>
+          <dl className="grid grid-cols-[auto_auto] gap-x-3 gap-y-0.5 text-[13px]">
+            <dt className="text-muted">Provider</dt>
+            <dd>{provider ? `${provider.firstName} ${provider.lastName}` : "—"}</dd>
+            <dt className="text-muted">Guarantor</dt>
+            <dd>{guarantor.id === patient.id ? "Self" : <Link className="hover:underline" href={`/patients/${guarantor.id}`}>{guarantor.firstName} {guarantor.lastName}</Link>}</dd>
+          </dl>
+          <dl className="grid grid-cols-[auto_auto] gap-x-3 gap-y-0.5 text-[13px]">
+            <dt className="text-muted">Insurance</dt>
+            <dd>{insurance[0] ? `${insurance[0].carrier}${insurance.length > 1 ? " + secondary" : ""}` : "None (self-pay)"}</dd>
+            <dt className="text-muted">Family balance</dt>
+            <dd className={`font-semibold ${ledger.aging.balance > 0 ? "text-ink" : "text-accent"}`}>{money(ledger.aging.balance)}</dd>
+          </dl>
+          <div className="ml-auto flex gap-2">
+            {ctx.can("schedule.edit") && <Link className="btn btn-sm" href={`/schedule`}>Book</Link>}
+            {canEditPatients && <Link className="btn btn-sm" href={`/patients/new?guarantor=${guarantorId}`}>+ Family member</Link>}
+          </div>
+        </div>
+        {(patient.medicalAlerts || patient.allergies) && (
+          <div className="mt-3 flex flex-wrap gap-2">
+            {patient.medicalAlerts && <span className="rounded-md bg-danger-soft px-2.5 py-1 text-xs font-semibold text-danger">⚕ {patient.medicalAlerts}</span>}
+            {patient.allergies && <span className="rounded-md bg-warn-soft px-2.5 py-1 text-xs font-semibold text-warn">Allergy: {patient.allergies}</span>}
+          </div>
+        )}
+        <nav className="mt-3 flex gap-1">
+          {TABS.map((t) => (
+            <Link
+              key={t.key}
+              href={`/patients/${patient.id}?tab=${t.key}`}
+              className={`border-b-2 px-3 py-2 text-[13px] font-medium ${tab === t.key ? "border-accent text-accent" : "border-transparent text-muted hover:text-ink"}`}
+            >
+              {t.label}
+            </Link>
+          ))}
+        </nav>
+      </header>
+
+      <div className="p-6">
+        {tab === "chart" && !ctx.can("chart.view") && <NoAccess role={ctx.user.role} what="the clinical chart" />}
+        {tab === "chart" && ctx.can("chart.view") && (
+          <ChartTab
+            canEdit={ctx.can("chart.edit")}
+            key={patient.id}
+            patientId={patient.id}
+            entries={await getChart(ctx, patient.id)}
+            codes={await listCodesWithFees(ctx)}
+            providers={providers.map((p) => ({ id: p.id, abbr: p.abbr, name: `${p.firstName} ${p.lastName}` }))}
+            defaultProviderId={patient.primaryProviderId}
+            openPlans={(await getPlans(ctx, patient.id)).filter((p) => p.status === "proposed").map((p) => ({ id: p.id, name: p.name }))}
+            showPrimary={age !== null && age < 12}
+          />
+        )}
+
+        {tab === "plans" && !ctx.can("chart.view") && <NoAccess role={ctx.user.role} what="treatment plans" />}
+        {tab === "plans" && ctx.can("chart.view") && (
+          <PlansTab
+            key={patient.id}
+            patientId={patient.id}
+            patientName={`${patient.firstName} ${patient.lastName}`}
+            plans={await getPlans(ctx, patient.id)}
+            benefits={(await getCoverageInputs(ctx, patient.id)).summaries}
+            canEdit={ctx.can("plans.edit")}
+            canPreauth={ctx.can("claims.manage")}
+          />
+        )}
+
+        {tab === "ledger" && !ctx.can("ledger.view") && <NoAccess role={ctx.user.role} what="the ledger" />}
+        {tab === "ledger" && ctx.can("ledger.view") && (
+          <LedgerTab
+            canPost={ctx.can("ledger.post")}
+            canReverse={ctx.can("ledger.reverse")}
+            key={patient.id}
+            patientId={patient.id}
+            family={family.map((f) => ({ id: f.id, name: `${f.firstName} ${f.lastName}` }))}
+            entries={ledger.entries}
+            aging={ledger.aging}
+            today={ctx.today}
+            guarantorName={`${guarantor.firstName} ${guarantor.lastName}`}
+          />
+        )}
+
+        {tab === "claims" && !ctx.can("ledger.view") && <NoAccess role={ctx.user.role} what="claims" />}
+        {tab === "claims" && ctx.can("ledger.view") && (
+          <ClaimsTab
+            key={patient.id}
+            patientId={patient.id}
+            unbilled={await getUnbilled(ctx, patient.id)}
+            claims={await listClaims(ctx, { patientId: patient.id })}
+            canManage={ctx.can("claims.manage")}
+            hasCoverage={insurance.some((c) => c.ordinal === 1)}
+          />
+        )}
+
+        {tab === "appointments" && <AppointmentsTab ctx={ctx} patientId={patient.id} />}
+
+        {tab === "family" && (
+          <div className="grid grid-cols-1 gap-4 xl:grid-cols-[2fr_3fr]">
+            <div className="card h-fit overflow-hidden">
+              <div className="flex items-center border-b border-line px-4 py-2.5">
+                <h2 className="text-[13px] font-semibold">Family</h2>
+                {canEditPatients && <Link className="btn btn-sm ml-auto" href={`/patients/new?guarantor=${guarantorId}`}>+ Add member</Link>}
+              </div>
+              <table className="table">
+                <tbody>
+                  {family.map((f) => (
+                    <tr key={f.id} className={f.id === patient.id ? "bg-accent-soft/50" : ""}>
+                      <td><Link href={`/patients/${f.id}`} className="font-medium hover:underline">{f.firstName} {f.lastName}</Link></td>
+                      <td>{formatDate(f.birthDate)}</td>
+                      <td className="text-xs text-muted">{f.id === guarantorId ? "Guarantor" : "Dependent"}</td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+            <InsurancePanel
+              patientId={patient.id}
+              family={family.map((f) => ({ id: f.id, name: `${f.firstName} ${f.lastName}` }))}
+              coverage={insurance}
+              benefits={(await getCoverageInputs(ctx, patient.id)).summaries}
+              plans={await listInsurancePlans(ctx)}
+              feeSchedules={await listFeeSchedules(ctx)}
+              canEdit={ctx.can("insurance.edit")}
+              year={Number(ctx.today.slice(0, 4))}
+            />
+          </div>
+        )}
+
+        {tab === "info" && (
+          <PatientForm
+            action={updatePatient}
+            providers={providers.map((p) => ({ id: p.id, label: `${p.abbr} · ${p.firstName} ${p.lastName}` }))}
+            patient={patient}
+            submitLabel="Save changes"
+            readOnly={!canEditPatients}
+          />
+        )}
+      </div>
+    </div>
+  );
+}
+
+async function AppointmentsTab({ ctx, patientId }: { ctx: Awaited<ReturnType<typeof getContext>>; patientId: number }) {
+  const appts = await getPatientAppointments(ctx, patientId);
+  return (
+    <div className="card overflow-hidden">
+      <table className="table">
+        <thead>
+          <tr>
+            <th>Date</th>
+            <th>Time</th>
+            <th>Chair</th>
+            <th>Provider</th>
+            <th>Reason</th>
+            <th>Status</th>
+          </tr>
+        </thead>
+        <tbody>
+          {appts.map((a) => (
+            <tr key={a.id} className={a.date >= ctx.today ? "" : "text-muted"}>
+              <td><Link href={`/schedule?date=${a.date}`} className="hover:underline">{formatDate(a.date)}</Link></td>
+              <td>{minToLabel(a.startMin)} · {a.durationMin}m</td>
+              <td>{a.operatory}</td>
+              <td>{a.providerAbbr}</td>
+              <td>{a.reason ?? "—"}</td>
+              <td><span className={`chip ${APPT_STATUS[a.status].cls}`}>{APPT_STATUS[a.status].label}</span></td>
+            </tr>
+          ))}
+          {!appts.length && <tr><td colSpan={6} className="py-6 text-center text-muted">No appointments.</td></tr>}
+        </tbody>
+      </table>
+    </div>
+  );
+}

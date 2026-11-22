@@ -1,0 +1,156 @@
+# Toothfairy — scope
+
+Goal: a complete dental practice management system (PMS) that a practice can
+move onto entirely and run every day without Dentrix. "Complete" means every
+job the front desk, clinical team, billing staff, and owner do in Dentrix today
+has a home here.
+
+Working name: **Toothfairy** (rename freely).
+
+---
+
+## 1. Modules (Dentrix-parity map)
+
+Status key: ✅ built · 🟡 partial · ⬜ not started
+
+### 1.1 Practice setup
+| Feature | Status |
+|---|---|
+| Practice, locations (multi-office), operatories (chairs) | 🟡 |
+| Providers (dentists, hygienists), staff users, roles & permissions | ✅ |
+| Office hours, holidays, provider schedules | ⬜ |
+| Procedure code library (CDT, licensed separately — see §4) + practice fee schedules (UCR, PPO, cash) | 🟡 |
+| Insurance carriers, plans, employers, coverage tables, PPO fee schedules | ✅ |
+| Practice-defined lists: appointment types, referral sources, adjustment types, payment types, recall types | 🟡 |
+
+### 1.2 Family file (patients)
+| Feature | Status |
+|---|---|
+| Patient demographics, contact, preferred contact method | ✅ |
+| Families / guarantors (one account pays for several patients) | ✅ |
+| Primary / secondary insurance per patient, subscriber relationship, benefits used | ✅ |
+| Medical history, allergies, medical alerts shown everywhere | 🟡 |
+| Patient notes, documents/attachments (consent forms, IDs, EOBs) | ⬜ |
+| Referrals in and out | ⬜ |
+| Patient search (name, phone, DOB, chart #) | ✅ |
+
+### 1.3 Scheduler
+| Feature | Status |
+|---|---|
+| Day view by operatory, 10/15-min slots | ✅ |
+| Book / move / cancel / mark broken; appointment status flow (scheduled → confirmed → arrived → seated → complete) | 🟡 |
+| Week view, provider view, multi-location | ⬜ |
+| Find next available slot | ⬜ |
+| ASAP list / short-call list, unscheduled treatment list | ⬜ |
+| Recall (continuing care) — due dates, recall lists, auto-booking | ⬜ |
+| Production scheduled per day/provider | ⬜ |
+
+### 1.4 Clinical chart
+| Feature | Status |
+|---|---|
+| Odontogram (32 permanent + 20 primary teeth), surfaces (M O D B/F L/I) | ✅ |
+| Chart existing work, conditions, planned treatment, completed work | 🟡 |
+| Perio chart (6-point probing, bleeding, recession, mobility, furcation) | ⬜ |
+| Clinical notes with templates, signed + locked | ⬜ |
+| Prescriptions | ⬜ |
+| Imaging bridge (X-ray sensors, intraoral cameras, pano/CBCT viewers) | ⬜ |
+
+### 1.5 Treatment planning
+| Feature | Status |
+|---|---|
+| Treatment plans with phases, alternate plans | ✅ |
+| Insurance estimates per line (coverage %, deductibles, annual max remaining, PPO write-off, secondary COB) | ✅ |
+| Case presentation (printable) + e-signature acceptance | ✅ |
+| Treatment plan follow-up list | ⬜ |
+
+### 1.6 Ledger & billing
+| Feature | Status |
+|---|---|
+| Account ledger: charges (completed procedures), payments, adjustments, credits | ✅ |
+| Guarantor balance, aging (0-30/31-60/61-90/90+) | 🟡 |
+| Payment posting (cash, check, card), split payments across family members | 🟡 |
+| Card processing integration (Stripe / processor-agnostic) | ⬜ |
+| Patient statements (print + email + text-to-pay) | ⬜ |
+| Payment plans, finance charges, collections workflow | ⬜ |
+| Day sheet / end-of-day close, deposit slip | ⬜ |
+
+### 1.7 Insurance
+| Feature | Status |
+|---|---|
+| Claims creation from completed procedures (ADA claim form data), claim checker, printable claim | ✅ |
+| Electronic claims: 837D file generation ✅ · clearinghouse transmission + attachments ⬜ | 🟡 |
+| Eligibility & benefits (270/271) | ⬜ |
+| EOB posting by hand with write-offs ✅ · ERA (835) auto-posting ⬜ | 🟡 |
+| Pre-authorizations / predeterminations | ✅ |
+| Outstanding claims tracking, insurance aging, secondary claims (resubmission/corrected claims ⬜) | 🟡 |
+
+### 1.8 Patient engagement
+| Feature | Status |
+|---|---|
+| Appointment reminders + two-way texting, email | ⬜ |
+| Online booking | ⬜ |
+| Digital intake forms / medical history, signed consents | ⬜ |
+| Patient portal (balance, pay, forms) | ⬜ |
+| Reviews / recall campaigns | ⬜ |
+
+### 1.9 Reporting
+| Feature | Status |
+|---|---|
+| Production & collections by provider/date/location | 🟡 |
+| Day sheet, A/R aging, insurance aging | ⬜ |
+| Scheduled vs. actual production, hygiene reappointment rate, case acceptance | ⬜ |
+| Custom report builder / CSV export | ⬜ |
+
+### 1.10 Platform & trust
+| Feature | Status |
+|---|---|
+| Multi-tenant (every row scoped to a practice) | ✅ |
+| Auth, roles, per-action permissions, password policy, lockout, session timeouts (MFA still to do) | 🟡 |
+| Audit log (who viewed/changed what, when) — HIPAA | ✅ |
+| Encryption at rest + in transit, backups, point-in-time restore | ⬜ |
+| Data migration from Dentrix / Eaglesoft / Open Dental | ⬜ |
+| Open, documented API + webhooks (the anti-Dentrix-lock-in feature) | ⬜ |
+| Offline/degraded mode for the front desk | ⬜ |
+
+---
+
+## 2. Architecture
+
+- **App:** Next.js (App Router) + TypeScript, server actions for mutations.
+- **DB:** Postgres via Drizzle ORM. Dev uses **PGlite** (embedded Postgres, no
+  install, file at `.data/pglite`). Production uses a normal Postgres
+  (`DATABASE_URL`). Same schema, same SQL.
+- **Money:** integer cents everywhere. Never floats.
+- **Tenancy:** every table carries `practice_id`; every query filters on it.
+- **Teeth:** universal numbering 1–32, primary teeth A–T. Surfaces stored as a
+  normalized string in canonical order `MODBLFI` subset (e.g. `MOD`).
+- **Ledger:** append-only. Corrections are reversing entries, never edits or
+  deletes. Balance = sum of entries.
+- **Audit:** every mutation writes an `audit_events` row.
+- **Time:** timestamps stored UTC; appointment times stored as local wall-clock
+  date + minutes-from-midnight per location (front desks think in local time).
+
+## 3. Build order
+
+1. **Foundation** — schema, seed, patients, families, scheduler day view,
+   odontogram charting, ledger. *(this pass)*
+2. ~~Auth, roles, audit viewer~~ (done), MFA, practice setup screens.
+3. ~~Treatment plans + insurance estimates; fee schedules per plan~~ (done; still to do: frequency limits, waiting periods, tx-plan follow-up list).
+4. ~~Claims~~ (done: create, check, print, 837D, EOB posting, secondary, pre-auth; still to do: clearinghouse transmission, 835 ERA import, corrected claims, attachments).
+5. Payments (card processor), statements, day sheet / end of day.
+6. Perio chart, clinical notes with templates, documents.
+7. Recall system, reminders, two-way texting, online booking, intake forms.
+8. Reports.
+9. Migration tools (Dentrix first) — required before any real practice moves.
+10. Imaging bridge, eligibility, ERA auto-posting.
+
+## 4. Things that need outside agreements before production
+
+- **CDT procedure codes** are copyrighted by the ADA. Commercial software must
+  license the code set. Dev seed uses a handful of codes with our own short
+  descriptions; production must load the licensed file.
+- **Clearinghouse** (claims, eligibility, ERA) — contract with one (e.g.
+  DentalXChange, Change/Optum, Vyne, Tesia).
+- **Card processor** — merchant agreement.
+- **HIPAA** — BAAs with hosting, SMS, email providers; risk assessment.
+- **SMS** — 10DLC registration for reminders.
