@@ -20,7 +20,7 @@ export function proxy(req: NextRequest) {
 }
 
 export const config = {
-  // api/import, api/images and api/bridge are skipped so large uploads aren't cut off by the proxy's 10 MB body buffer;
+  // api/import, api/images, api/documents and api/bridge are skipped so large uploads aren't cut off by the proxy's 10 MB body buffer;
   // those routes check the session (or the bridge device token) themselves
-  matcher: ["/((?!_next/static|_next/image|api/import|api/images|api/bridge|favicon.ico|.*\\.(?:svg|png|jpg|ico|webp)$).*)"],
+  matcher: ["/((?!_next/static|_next/image|api/import|api/images|api/documents|api/bridge|favicon.ico|.*\\.(?:svg|png|jpg|ico|webp)$).*)"],
 };

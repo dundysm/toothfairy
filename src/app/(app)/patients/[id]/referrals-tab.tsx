@@ -7,6 +7,7 @@ import { findPatients } from "@/app/actions";
 import { saveReferredBy, setReferralStatus } from "@/app/referral-actions";
 import { NewReferralDialog, ReferralButtons, ReferralStatusCell, ReferralStepDialog, specialtyLabel, type ContactOption } from "@/components/referral-dialogs";
 import type { ReferralRow } from "@/db/referrals";
+import { QuickAttach } from "@/components/documents-panel";
 import { formatDate } from "@/lib/dates";
 import { REFERRAL_SOURCES, type ReferralSource } from "@/lib/referrals";
 
@@ -32,6 +33,7 @@ export function ReferralsTab(props: {
   defaultProviderId: number | null;
   today: string;
   canEdit: boolean;
+  reports: Record<number, { id: number; title: string }[]>;
 }) {
   const { info, rows, today, canEdit } = props;
   const router = useRouter();
@@ -105,7 +107,16 @@ export function ReferralsTab(props: {
                   <div className="font-medium">{r.contactName}</div>
                   <div className="text-[11.5px] text-muted">{specialtyLabel(r.specialty)} · sent {formatDate(r.sentOn, { month: "short", day: "numeric", year: "numeric" })}</div>
                 </td>
-                <td className="text-[12.5px]">{r.reason}{r.teeth && <div className="text-[11.5px] text-muted">Teeth {r.teeth}</div>}</td>
+                <td className="text-[12.5px]">
+                  {r.reason}
+                  {r.teeth && <div className="text-[11.5px] text-muted">Teeth {r.teeth}</div>}
+                  <div className="mt-1 flex flex-wrap gap-x-2 text-[11.5px]">
+                    {(props.reports[r.id] ?? []).map((d) => (
+                      <a key={d.id} className="text-accent underline" href={`/api/documents/${d.id}?v=view`} target="_blank" rel="noreferrer">📄 {d.title}</a>
+                    ))}
+                    {canEdit && <QuickAttach patientId={props.patient.id} referralId={r.id} category="referral_report" label={(props.reports[r.id] ?? []).length ? "+ report" : "Attach specialist report"} today={today} />}
+                  </div>
+                </td>
                 <td className="text-[12.5px]"><ReferralStatusCell r={r} /></td>
                 {canEdit && (
                   <td className="whitespace-nowrap">

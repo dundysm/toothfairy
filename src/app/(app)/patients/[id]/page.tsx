@@ -40,6 +40,9 @@ import { FormsTab } from "./forms-tab";
 import { LabTab } from "./lab-tab";
 import { RxTab } from "./rx-tab";
 import { ReferralsTab } from "./referrals-tab";
+import { DocumentsPanel } from "@/components/documents-panel";
+import { listDocuments } from "@/db/doc-store";
+import { toDocView } from "@/server/documents";
 import { listContacts, referralInfo, referralRows } from "@/db/referrals";
 import { listRxTemplates, patientRx } from "@/db/rx";
 import { closedDates, labCaseRows, listLabs } from "@/db/lab";
@@ -58,6 +61,7 @@ const TABS = [
   { key: "family", label: "Family & insurance" },
   { key: "referrals", label: "Referrals" },
   { key: "forms", label: "Forms" },
+  { key: "docs", label: "Documents" },
   { key: "info", label: "Patient info" },
 ] as const;
 
@@ -375,6 +379,20 @@ async function PatientView({ params, searchParams }: Pick<Props, "params" | "sea
             defaultProviderId={providers.find((p) => p.id === ctx.user.providerId && p.kind === "dentist")?.id ?? (provider?.kind === "dentist" ? provider.id : null)}
             today={ctx.today}
             canEdit={canEditPatients}
+            reports={(await listDocuments(ctx.db, ctx.practiceId, { patientId: patient.id })).reduce<Record<number, { id: number; title: string }[]>>((m, d) => (d.referralId ? { ...m, [d.referralId]: [...(m[d.referralId] ?? []), { id: d.id, title: d.title }] } : m), {})}
+          />
+        )}
+
+        {tab === "docs" && (
+          <DocumentsPanel
+            key={patient.id}
+            patientId={patient.id}
+            docs={(await listDocuments(ctx.db, ctx.practiceId, { patientId: patient.id, includeArchived: true })).map(toDocView)}
+            today={ctx.today}
+            canEdit={canEditPatients}
+            claims={(await listClaims(ctx, { patientId: patient.id })).map((c) => ({ id: c.id, label: `${c.kind === "predetermination" ? "Pre-auth" : "Claim"} #${c.id} · ${c.status}` }))}
+            referrals={(await referralRows(ctx.db, ctx.practiceId, ctx.today, { patientId: patient.id })).map((r) => ({ id: r.id, label: `${r.contactName}: ${r.reason.slice(0, 40)}` }))}
+            showArchivedToggle
           />
         )}
 

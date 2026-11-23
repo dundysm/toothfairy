@@ -9,6 +9,9 @@ import { audit, getContext } from "@/lib/session";
 import { CLAIM_STATUS } from "@/lib/status";
 import { getClaim } from "@/server/claims";
 import { ClaimWorkbench } from "./claim-workbench";
+import { DocumentsPanel } from "@/components/documents-panel";
+import { listDocuments } from "@/db/doc-store";
+import { toDocView } from "@/server/documents";
 
 export const metadata: Metadata = { title: "Claim" };
 
@@ -157,6 +160,17 @@ async function ClaimView({ params }: Pick<Props, "params">) {
           {c.paymentReference && <p className="px-4 py-2 text-xs text-muted">Reference: {c.paymentReference}</p>}
         </section>
       )}
+
+      <DocumentsPanel
+        patientId={d.patient.id}
+        docs={(await listDocuments(ctx.db, ctx.practiceId, { claimId: c.id })).map(toDocView)}
+        today={ctx.today}
+        canEdit={ctx.can("patients.edit")}
+        title="Attachments (x-rays, narratives, EOBs)"
+        compact
+        defaultCategory="claim_attachment"
+        link={{ claimId: c.id }}
+      />
     </div>
   );
 }

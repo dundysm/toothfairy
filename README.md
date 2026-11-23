@@ -104,6 +104,18 @@ Colours are the `--brand-*` and `--nav-*` tokens in `src/app/globals.css`.
   and a follow-up list: not booked in time (2 days urgent, 1 week soon,
   2 weeks routine), or seen over a week ago with no report. Logging a call
   restarts the clock; record the report when it comes back.
+- **Documents** (a tab on each patient) — consent forms, ID and insurance card
+  scans, EOBs, specialist reports, outside records. Drag files in, pick them, or
+  take a photo on a phone; the category is guessed from the file name and the
+  date on the document is kept. Files are checked by their contents, not their
+  name: PDF, JPEG, PNG, GIF, WebP, TIFF (fax scans) and HEIC (phone photos),
+  Word, Excel, and plain text or CSV, up to 25 MB; HTML, SVG and anything else
+  are refused. PDFs and images open in a viewer (TIFF/HEIC converted); the
+  original always downloads unchanged. Documents are archived, never deleted,
+  and every view and download is in the audit log. A claim has its own
+  attachments list (narratives, x-ray reports, EOBs), and each referral can
+  carry the specialist's report. Files live in `TOOTHFAIRY_DOC_DIR`
+  (default `.data/documents`) under random names.
 - **Patients** — search by name, phone, chart #, DOB; create / edit; families
   with a guarantor who owns the account; medical alerts and allergies shown in
   red/orange everywhere.

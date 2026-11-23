@@ -1,9 +1,11 @@
+import fs from "node:fs/promises";
+import os from "node:os";
 import path from "node:path";
 import { PGlite } from "@electric-sql/pglite";
 import { sql } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/pglite";
 import { migrate } from "drizzle-orm/pglite/migrator";
-import { describe, expect, it } from "vitest";
+import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import * as schema from "./schema";
 import { seedDemoExtras, seedIfEmpty, seedUsersIfEmpty } from "./seed";
 import { loadRecallRows } from "./recall-setup";
@@ -14,6 +16,17 @@ import { todayISO } from "../lib/dates";
  * A brand-new install: every migration from zero, then the demo seed, in an
  * in-memory Postgres. Guards the money invariants a real practice relies on.
  */
+// demo images and documents go to a scratch folder, not the dev data folder
+let scratch: string;
+beforeAll(async () => {
+  scratch = await fs.mkdtemp(path.join(os.tmpdir(), "tf-fresh-"));
+  process.env.TOOTHFAIRY_IMAGE_DIR = path.join(scratch, "images");
+  process.env.TOOTHFAIRY_DOC_DIR = path.join(scratch, "documents");
+});
+afterAll(async () => {
+  await fs.rm(scratch, { recursive: true, force: true });
+});
+
 describe("fresh install", () => {
   it("migrates, seeds, and keeps payments, ledger and deposits consistent", async () => {
     const db = drizzle(new PGlite(), { schema });

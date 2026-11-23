@@ -1232,3 +1232,38 @@ export const referrals = pgTable(
   },
   (t) => [index("referrals_practice_status").on(t.practiceId, t.status), index("referrals_patient").on(t.patientId)],
 );
+
+// ---------------------------------------------------------------- documents
+
+/**
+ * Files kept with a patient: consent forms, ID and insurance card scans,
+ * EOBs, specialist reports, outside records. The file itself is in
+ * TOOTHFAIRY_DOC_DIR under a random key (see src/db/doc-store.ts).
+ */
+export const documents = pgTable(
+  "documents",
+  {
+    id: serial("id").primaryKey(),
+    practiceId: integer("practice_id").notNull().references(() => practices.id),
+    patientId: integer("patient_id").notNull().references(() => patients.id),
+    category: text("category").notNull().default("other"), // see DOC_CATEGORIES in src/lib/documents.ts
+    title: text("title").notNull(),
+    filename: text("filename").notNull(), // as uploaded
+    kind: text("kind", { enum: ["pdf", "image", "text", "office"] }).notNull(),
+    mimeType: text("mime_type").notNull(),
+    sizeBytes: integer("size_bytes").notNull(),
+    sha256: text("sha256").notNull(),
+    storageKey: text("storage_key").notNull(),
+    hasPreview: boolean("has_preview").notNull().default(false), // image: preview.png + thumb.jpg written
+    documentDate: date("document_date").notNull(), // the date on the document (signed, issued, received)
+    note: text("note"),
+    claimId: integer("claim_id").references(() => claims.id), // claim attachment, or the EOB for it
+    referralId: integer("referral_id").references(() => referrals.id), // the specialist's report
+    archivedAt: timestamp("archived_at", { withTimezone: true }),
+    archivedBy: integer("archived_by").references(() => users.id),
+    archiveReason: text("archive_reason"),
+    createdBy: integer("created_by").references(() => users.id),
+    createdAt: createdAt(),
+  },
+  (t) => [index("documents_patient").on(t.patientId), index("documents_claim").on(t.claimId), index("documents_referral").on(t.referralId)],
+);

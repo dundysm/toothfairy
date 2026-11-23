@@ -17,6 +17,8 @@ import { addWorkingDays, subtractWorkingDays } from "../lib/lab";
 import { createLabCase, markReceived, markSeated, markSent, remakeCase } from "./lab";
 import { ensureRxDefaults, reviewRx, writeRx } from "./rx";
 import { createReferral, type NewReferral } from "./referrals";
+import { storeDocument } from "./doc-store";
+import { demoInsuranceCard, demoPdf } from "./demo-docs";
 
 /*
  * Demo practice. Runs once, when the database has no practices.
@@ -413,6 +415,7 @@ export async function seedDemoExtras(db: AnyDb): Promise<void> {
   await seedLabs(db, P, todayISO(practice.timezone));
   await seedRx(db, P, todayISO(practice.timezone));
   await seedReferrals(db, P, todayISO(practice.timezone));
+  await seedDocuments(db, P, todayISO(practice.timezone));
   // online booking on, with the standard visit types (first time only)
   if (!practice.bookingSlug) {
     await ensureBookingDefaults(db, P);
@@ -1051,6 +1054,86 @@ async function seedReferrals(db: AnyDb, P: number, today: string) {
   await mk(adults[4], { contactId: surgeon.id, reason: "Extract #30 (non-restorable) and evaluate for implant", teeth: "30", urgency: "soon", sentOn: addDays(today, -45), enclosures: ["Radiographs", "Pano / CBCT"] }, { status: "completed", visitOn: addDays(today, -35), completedOn: addDays(today, -33), report: "#30 extracted with socket graft. Implant placement planned in 4 months." });
   await mk(adults[5], { contactId: perio.id, reason: "Recession #24–25; evaluate for gum graft", teeth: "24, 25", urgency: "routine", sentOn: addDays(today, -60) }, { status: "declined", declinedReason: "Patient wants to wait; will monitor at recall." });
   await mk(kids[0] ?? adults[6], { contactId: ortho.id, reason: "Crowding and crossbite; orthodontic consult", teeth: null, urgency: "routine", sentOn: addDays(today, -5), enclosures: ["Pano / CBCT", "Photos"] });
+}
+
+// ---------------------------------------------------------------- documents demo data
+
+/** A consent form, an insurance card, a medical clearance, a specialist report and a claim narrative. */
+async function seedDocuments(db: AnyDb, P: number, today: string) {
+  const [already] = await db.select({ id: s.documents.id }).from(s.documents).where(eq(s.documents.practiceId, P)).limit(1);
+  if (already) return;
+  const [practice] = await db.select().from(s.practices).where(eq(s.practices.id, P));
+  const pts = await db.select().from(s.patients).where(and(eq(s.patients.practiceId, P), eq(s.patients.status, "active"))).orderBy(asc(s.patients.id));
+  const name = (p: (typeof pts)[number]) => `${p.firstName} ${p.lastName}`;
+  const put = async (p: (typeof pts)[number] | undefined, bytes: Uint8Array, filename: string, category: Parameters<typeof storeDocument>[1]["category"], daysAgo: number, extra: { title?: string; claimId?: number; referralId?: number; note?: string } = {}) => {
+    if (!p) return;
+    await storeDocument(db, { practiceId: P, patientId: p.id, bytes, filename, category, documentDate: addDays(today, -daysAgo), createdBy: null, today, ...extra });
+  };
+
+  // 1) the first insured patient: insurance card and a signed consent
+  const [cov] = await db
+    .select({ patientId: s.patientInsurance.patientId, memberId: s.patientInsurance.subscriberMemberId, group: s.insurancePlans.groupNumber, carrier: s.carriers.name })
+    .from(s.patientInsurance)
+    .innerJoin(s.insurancePlans, eq(s.insurancePlans.id, s.patientInsurance.planId))
+    .innerJoin(s.carriers, eq(s.carriers.id, s.insurancePlans.carrierId))
+    .where(eq(s.patientInsurance.practiceId, P))
+    .orderBy(asc(s.patientInsurance.patientId))
+    .limit(1);
+  const insured = pts.find((p) => p.id === cov?.patientId) ?? pts[0];
+  if (cov && insured) {
+    await put(insured, await demoInsuranceCard({ carrier: cov.carrier, member: name(insured).toUpperCase(), memberId: cov.memberId ?? "W123456789", group: cov.group ?? "00450" }), "IMG_4471.jpg", "insurance_card", 60, { title: `${cov.carrier} card (front)` });
+  }
+  await put(insured, demoPdf("Informed Consent: Extraction", [
+    `Patient: ${insured ? name(insured) : ""}`,
+    "Procedure: Extraction of tooth #1",
+    "",
+    "I understand the risks of this procedure, including pain, swelling, bleeding,",
+    "infection, dry socket, and numbness of the lip, chin or tongue that is usually",
+    "temporary. Alternatives, including no treatment, were explained to me.",
+    "",
+    "Signed: ______________________     Witness: ______________________",
+    `${practice?.name ?? ""}`,
+  ]), "Signed consent - extraction.pdf", "consent", 45);
+
+  // 2) a medical clearance for the patient whose alerts say to premedicate
+  const premed = pts.find((p) => /premedicate|blood thinner|warfarin/i.test(p.medicalAlerts ?? ""));
+  await put(premed, demoPdf("Medical Clearance for Dental Treatment", [
+    `Patient: ${premed ? name(premed) : ""}`,
+    `Alert on file: ${premed?.medicalAlerts ?? ""}`,
+    "",
+    "The patient may proceed with routine dental treatment, including extractions.",
+    "Please follow current premedication guidance where indicated.",
+    "",
+    "Tom Hayes, MD - Hayes Family Medicine - (919) 555-0290",
+  ]), "Hayes clearance letter.pdf", "medical", 30);
+
+  // 3) the specialist's report on a completed referral
+  const [ref] = await db.select().from(s.referrals).where(and(eq(s.referrals.practiceId, P), eq(s.referrals.status, "completed"))).limit(1);
+  if (ref) {
+    const p = pts.find((x) => x.id === ref.patientId);
+    await put(p, demoPdf("Oral Surgery Consultation & Treatment Report", [
+      `Patient: ${p ? name(p) : ""}`,
+      `Referred for: ${ref.reason}`,
+      "",
+      `Findings and treatment: ${ref.report ?? ""}`,
+      "",
+      "Thank you for this referral.",
+      "Marcus Bell, DDS, MD - Oak Ridge Oral Surgery",
+    ]), "Bell report.pdf", "referral_report", 33, { referralId: ref.id, title: "Oral surgery report" });
+  }
+
+  // 4) a narrative attached to a claim
+  const [claim] = await db.select().from(s.claims).where(and(eq(s.claims.practiceId, P), eq(s.claims.kind, "claim"))).orderBy(asc(s.claims.id)).limit(1);
+  if (claim) {
+    const p = pts.find((x) => x.id === claim.patientId);
+    await put(p, demoPdf("Claim Narrative", [
+      `Patient: ${p ? name(p) : ""}     Claim #${claim.id}`,
+      "",
+      "Recurrent decay under the existing restoration with fracture of the",
+      "distolingual cusp. Tooth is not restorable with a direct filling;",
+      "full coverage is needed. Radiograph and intraoral photo attached.",
+    ]), "Narrative.pdf", "claim_attachment", 10, { claimId: claim.id, title: "Narrative" });
+  }
 }
 
 // ---------------------------------------------------------------- patient forms demo data
