@@ -31,7 +31,7 @@ Status key: ✅ built · 🟡 partial · ⬜ not started
 | Primary / secondary insurance per patient, subscriber relationship, benefits used | ✅ |
 | Medical history (patient forms, yearly update flag), allergies, medical alerts shown everywhere | ✅ |
 | Patient notes, documents/attachments (consent forms, IDs, EOBs) | ⬜ |
-| Referrals in and out | ⬜ |
+| Referrals in and out — how each patient found us (source, referring patient or doctor), thank-you letters (patients not named to other patients), sources report with production; specialist directory, referral letters, follow-up list until the report is back ✅ · fax / direct secure messaging to specialists ⬜ | ✅ |
 | Patient search (name, phone, DOB, chart #) | ✅ |
 
 ### 1.3 Scheduler

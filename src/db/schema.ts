@@ -238,6 +238,12 @@ export const patients = pgTable(
     contactPref: text("contact_pref", { enum: ["text", "email", "phone"] }),
     textOk: boolean("text_ok").notNull().default(false),
     emailOk: boolean("email_ok").notNull().default(true),
+    // how they found us: a source, and the patient or doctor who sent them
+    referralSource: text("referral_source"), // see REFERRAL_SOURCES in src/lib/referrals.ts
+    referredByPatientId: integer("referred_by_patient_id").references((): AnyPgColumn => patients.id),
+    referredByContactId: integer("referred_by_contact_id").references((): AnyPgColumn => referralContacts.id),
+    referralNote: text("referral_note"),
+    referralThankedOn: date("referral_thanked_on"), // thank-you letter sent to whoever referred them
     createdAt: createdAt(),
   },
   (t) => [
@@ -1172,4 +1178,57 @@ export const prescriptions = pgTable(
     createdAt: createdAt(),
   },
   (t) => [index("prescriptions_patient").on(t.patientId), index("prescriptions_day").on(t.practiceId, t.writtenOn)],
+);
+
+// ---------------------------------------------------------------- referrals
+
+/** Specialists we refer to and doctors who refer to us. */
+export const referralContacts = pgTable("referral_contacts", {
+  id: serial("id").primaryKey(),
+  practiceId: integer("practice_id").notNull().references(() => practices.id),
+  name: text("name").notNull(), // "Dr. Priya Shah"
+  practiceName: text("practice_name"),
+  specialty: text("specialty").notNull().default("other"), // see SPECIALTIES in src/lib/referrals.ts
+  phone: text("phone"),
+  fax: text("fax"),
+  email: text("email"),
+  address: text("address"),
+  npi: text("npi"),
+  notes: text("notes"),
+  active: boolean("active").notNull().default(true),
+  createdAt: createdAt(),
+});
+
+export const referralStatus = pgEnum("referral_status", [
+  "sent", // letter sent; waiting for the patient to book
+  "scheduled", // patient has a visit with the specialist
+  "completed", // seen, report back
+  "declined", // patient didn't go, or the specialist turned it down
+]);
+
+/** A patient sent to a specialist, followed until the report comes back. */
+export const referrals = pgTable(
+  "referrals",
+  {
+    id: serial("id").primaryKey(),
+    practiceId: integer("practice_id").notNull().references(() => practices.id),
+    patientId: integer("patient_id").notNull().references(() => patients.id),
+    contactId: integer("contact_id").notNull().references(() => referralContacts.id),
+    providerId: integer("provider_id").references(() => providers.id), // referring dentist
+    reason: text("reason").notNull(), // "Evaluate #19 for RCT"
+    teeth: text("teeth"), // "19, 30"
+    urgency: text("urgency", { enum: ["routine", "soon", "urgent"] }).notNull().default("routine"),
+    enclosures: jsonb("enclosures").$type<string[]>().notNull().default([]),
+    status: referralStatus("status").notNull().default("sent"),
+    sentOn: date("sent_on").notNull(),
+    visitOn: date("visit_on"), // the patient's appointment with the specialist
+    completedOn: date("completed_on"),
+    report: text("report"), // what the specialist found / did
+    declinedReason: text("declined_reason"),
+    lastFollowUpOn: date("last_follow_up_on"),
+    followUpNote: text("follow_up_note"),
+    createdBy: integer("created_by").references(() => users.id),
+    createdAt: createdAt(),
+  },
+  (t) => [index("referrals_practice_status").on(t.practiceId, t.status), index("referrals_patient").on(t.patientId)],
 );

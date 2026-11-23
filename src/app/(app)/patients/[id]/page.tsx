@@ -39,6 +39,8 @@ import { lastMedicalHistory, patientForms } from "@/server/forms";
 import { FormsTab } from "./forms-tab";
 import { LabTab } from "./lab-tab";
 import { RxTab } from "./rx-tab";
+import { ReferralsTab } from "./referrals-tab";
+import { listContacts, referralInfo, referralRows } from "@/db/referrals";
 import { listRxTemplates, patientRx } from "@/db/rx";
 import { closedDates, labCaseRows, listLabs } from "@/db/lab";
 
@@ -54,6 +56,7 @@ const TABS = [
   { key: "claims", label: "Claims" },
   { key: "appointments", label: "Appointments & recall" },
   { key: "family", label: "Family & insurance" },
+  { key: "referrals", label: "Referrals" },
   { key: "forms", label: "Forms" },
   { key: "info", label: "Patient info" },
 ] as const;
@@ -358,6 +361,20 @@ async function PatientView({ params, searchParams }: Pick<Props, "params" | "sea
             closed={await closedDates(ctx.db, ctx.practiceId)}
             today={ctx.today}
             canEdit={ctx.can("schedule.edit")}
+          />
+        )}
+
+        {tab === "referrals" && (
+          <ReferralsTab
+            key={patient.id}
+            patient={{ id: patient.id, name: `${patient.firstName} ${patient.lastName}` }}
+            info={await referralInfo(ctx.db, ctx.practiceId, patient.id)}
+            rows={await referralRows(ctx.db, ctx.practiceId, ctx.today, { patientId: patient.id })}
+            contacts={(await listContacts(ctx.db, ctx.practiceId)).map((c) => ({ id: c.id, name: c.name, practiceName: c.practiceName, specialty: c.specialty, active: c.active }))}
+            dentists={providers.filter((p) => p.kind === "dentist").map((p) => ({ id: p.id, name: `${p.firstName} ${p.lastName}` }))}
+            defaultProviderId={providers.find((p) => p.id === ctx.user.providerId && p.kind === "dentist")?.id ?? (provider?.kind === "dentist" ? provider.id : null)}
+            today={ctx.today}
+            canEdit={canEditPatients}
           />
         )}
 

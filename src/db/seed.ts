@@ -16,6 +16,7 @@ import { canonical } from "../lib/forms";
 import { addWorkingDays, subtractWorkingDays } from "../lib/lab";
 import { createLabCase, markReceived, markSeated, markSent, remakeCase } from "./lab";
 import { ensureRxDefaults, reviewRx, writeRx } from "./rx";
+import { createReferral, type NewReferral } from "./referrals";
 
 /*
  * Demo practice. Runs once, when the database has no practices.
@@ -411,6 +412,7 @@ export async function seedDemoExtras(db: AnyDb): Promise<void> {
   await seedFollowup(db, P, todayISO(practice.timezone));
   await seedLabs(db, P, todayISO(practice.timezone));
   await seedRx(db, P, todayISO(practice.timezone));
+  await seedReferrals(db, P, todayISO(practice.timezone));
   // online booking on, with the standard visit types (first time only)
   if (!practice.bookingSlug) {
     await ensureBookingDefaults(db, P);
@@ -986,6 +988,69 @@ async function seedRx(db: AnyDb, P: number, today: string) {
   await write(premed, tpl.find((t) => t.category === "Premedication" && t.drug === "Amoxicillin"), dds1, 3);
   const wrong = await write(find(noAllergy), pick("Ibuprofen", "800 mg"), dds2, 2);
   if (wrong) await db.update(s.prescriptions).set({ voidedAt: new Date(`${addDays(today, -2)}T16:00:00Z`), voidReason: "Wrong strength; rewritten as 600 mg" }).where(eq(s.prescriptions.id, wrong));
+}
+
+// ---------------------------------------------------------------- referrals demo data
+
+/**
+ * Specialists, where each demo patient came from (join dates spread over the
+ * last 18 months), and referrals out in every state.
+ */
+async function seedReferrals(db: AnyDb, P: number, today: string) {
+  const [already] = await db.select({ id: s.referralContacts.id }).from(s.referralContacts).where(eq(s.referralContacts.practiceId, P)).limit(1);
+  if (already) return;
+  const [endo, surgeon, perio, ortho, physician] = await db
+    .insert(s.referralContacts)
+    .values([
+      { practiceId: P, name: "Dr. Priya Shah", practiceName: "Triangle Endodontics", specialty: "endodontist", phone: "(919) 555-0210", fax: "(919) 555-0211", address: "220 Medical Pkwy, Suite 3, Springfield, MD 21000", notes: "Usually sees urgent cases within 48 hours." },
+      { practiceId: P, name: "Dr. Marcus Bell", practiceName: "Oak Ridge Oral Surgery", specialty: "oral_surgeon", phone: "(919) 555-0230", fax: "(919) 555-0231", address: "18 Oak Ridge Rd, Springfield, MD 21000", notes: "IV sedation available. Send pano." },
+      { practiceId: P, name: "Dr. Lena Ortiz", practiceName: "Springfield Periodontics", specialty: "periodontist", phone: "(919) 555-0250", address: "5 Elm St, Springfield, MD 21000" },
+      { practiceId: P, name: "Dr. Aaron Cho", practiceName: "Cho Orthodontics", specialty: "orthodontist", phone: "(919) 555-0270", address: "900 Market St, Springfield, MD 21000", notes: "Free consults for children 7+." },
+      { practiceId: P, name: "Dr. Tom Hayes", practiceName: "Hayes Family Medicine", specialty: "physician", phone: "(919) 555-0290" },
+    ])
+    .returning();
+
+  // where patients came from; join dates spread back over 18 months (oldest chart numbers first)
+  const pts = await db.select().from(s.patients).where(eq(s.patients.practiceId, P)).orderBy(asc(s.patients.id));
+  const span = 540;
+  const sources = ["Insurance directory", "Google / search", "Website", "Social media", "Signage / walk-in", "Google / search", "Insurance directory"];
+  for (const [i, p] of pts.entries()) {
+    const daysAgo = Math.round(span - (i * span) / Math.max(1, pts.length - 1)) + 1;
+    const joined = new Date(Date.parse(`${addDays(today, -daysAgo)}T15:00:00Z`));
+    const roll = (p.id * 37) % 100;
+    // an earlier patient from another family (a relative "referring" family doesn't make a useful demo)
+    const family = p.guarantorId ?? p.id;
+    const earlier = pts.slice(0, i).filter((x) => (!x.guarantorId || x.guarantorId === x.id) && x.id !== family);
+    const set: Partial<typeof s.patients.$inferInsert> = { createdAt: joined };
+    if (p.referralSource || p.referredByPatientId) {
+      // keep anything already recorded (online bookings)
+    } else if (roll < 28 && earlier.length) {
+      const by = earlier[(p.id * 7) % earlier.length];
+      Object.assign(set, { referralSource: "Patient", referredByPatientId: by.id, referralThankedOn: roll < 14 ? addDays(today, -Math.max(1, daysAgo - 10)) : null });
+    } else if (roll < 36) {
+      Object.assign(set, { referralSource: "Doctor", referredByContactId: roll < 32 ? physician.id : ortho.id, referralThankedOn: roll < 33 ? addDays(today, -Math.max(1, daysAgo - 7)) : null });
+    } else if (roll < 88) {
+      Object.assign(set, { referralSource: sources[p.id % sources.length] });
+    }
+    await db.update(s.patients).set(set).where(eq(s.patients.id, p.id));
+  }
+
+  // referrals out
+  const dds = await db.select().from(s.providers).where(and(eq(s.providers.practiceId, P), eq(s.providers.kind, "dentist"))).orderBy(asc(s.providers.id));
+  const adults = pts.filter((p) => !p.birthDate || p.birthDate < addDays(today, -365 * 18)).slice(2);
+  const kids = pts.filter((p) => p.birthDate && p.birthDate > addDays(today, -365 * 15));
+  const mk = async (patient: (typeof pts)[number] | undefined, v: Omit<NewReferral, "patientId" | "providerId" | "enclosures"> & { enclosures?: string[] }, after?: Partial<typeof s.referrals.$inferInsert>) => {
+    if (!patient) return;
+    const id = await createReferral(db, P, null, { patientId: patient.id, providerId: dds[patient.id % dds.length]?.id ?? null, enclosures: ["Radiographs"], ...v }, today);
+    await db.update(s.referrals).set({ createdAt: new Date(`${v.sentOn}T15:00:00Z`), ...(after ?? {}) }).where(eq(s.referrals.id, id));
+  };
+  await mk(adults[0], { contactId: endo.id, reason: "Evaluate #19 for root canal: deep caries, lingering pain to cold, tender to percussion", teeth: "19", urgency: "urgent", sentOn: addDays(today, -4), enclosures: ["Radiographs", "Medical history"] });
+  await mk(adults[1], { contactId: perio.id, reason: "Generalized 5–7 mm pockets with bleeding; evaluate for SRP vs surgery", teeth: null, urgency: "routine", sentOn: addDays(today, -21), enclosures: ["Radiographs", "Perio chart"] });
+  await mk(adults[2], { contactId: surgeon.id, reason: "Extract #1, #16, #17, #32 (partially impacted third molars)", teeth: "1, 16, 17, 32", urgency: "routine", sentOn: addDays(today, -12), enclosures: ["Pano / CBCT"] }, { status: "scheduled", visitOn: addDays(today, 6) });
+  await mk(adults[3], { contactId: endo.id, reason: "Retreat #8: periapical lesion on old root canal", teeth: "8", urgency: "soon", sentOn: addDays(today, -30), enclosures: ["Radiographs", "Photos"] }, { status: "scheduled", visitOn: addDays(today, -12) });
+  await mk(adults[4], { contactId: surgeon.id, reason: "Extract #30 (non-restorable) and evaluate for implant", teeth: "30", urgency: "soon", sentOn: addDays(today, -45), enclosures: ["Radiographs", "Pano / CBCT"] }, { status: "completed", visitOn: addDays(today, -35), completedOn: addDays(today, -33), report: "#30 extracted with socket graft. Implant placement planned in 4 months." });
+  await mk(adults[5], { contactId: perio.id, reason: "Recession #24–25; evaluate for gum graft", teeth: "24, 25", urgency: "routine", sentOn: addDays(today, -60) }, { status: "declined", declinedReason: "Patient wants to wait; will monitor at recall." });
+  await mk(kids[0] ?? adults[6], { contactId: ortho.id, reason: "Crowding and crossbite; orthodontic consult", teeth: null, urgency: "routine", sentOn: addDays(today, -5), enclosures: ["Pano / CBCT", "Photos"] });
 }
 
 // ---------------------------------------------------------------- patient forms demo data

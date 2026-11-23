@@ -206,6 +206,7 @@ export async function createOnlineBooking(db: AnyDb, practice: Practice, input: 
           email: input.email,
           textOk: input.textOk,
           emailOk: true,
+          referralSource: "Online booking",
           notes: `Booked online ${today}. Details as typed by the patient — please verify at check-in.${m.kind === "many" ? ` Possible duplicate of patients ${m.ids.join(", ")}.` : ""}`,
         })
         .returning({ id: s.patients.id });

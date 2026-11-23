@@ -94,6 +94,16 @@ Colours are the `--brand-*` and `--nav-*` tokens in `src/app/globals.css`.
   writes their quantity in words; later copies say "reprint". Void with a
   reason. Prescription log (Reports → Prescription log), filterable to
   controlled substances. Not e-prescribing: that needs Surescripts.
+- **Referrals** (Referrals in the menu, and a tab on each patient) — **In**:
+  how the patient found us (a source, or the patient or doctor who sent them;
+  online bookings are marked automatically), thank-you letters that mark the
+  referral thanked (a patient's letter doesn't name whom they referred), and
+  the referral sources report: new patients by source with what they've been
+  charged since, and who referred whom. **Out**: a directory of specialists,
+  referrals with reason, teeth, urgency and what's enclosed, a printable letter,
+  and a follow-up list: not booked in time (2 days urgent, 1 week soon,
+  2 weeks routine), or seen over a week ago with no report. Logging a call
+  restarts the clock; record the report when it comes back.
 - **Patients** — search by name, phone, chart #, DOB; create / edit; families
   with a guarantor who owns the account; medical alerts and allergies shown in
   red/orange everywhere.

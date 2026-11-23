@@ -14,6 +14,7 @@ export default function ReportsPage({ searchParams }: PageProps<"/reports">) {
     <div className="p-6">
       <div className="mb-4 flex items-baseline gap-4">
         <h1 className="text-[17px] font-semibold tracking-tight">Reports</h1>
+        <Link className="text-[12.5px] text-muted hover:text-ink hover:underline" href="/referrals/sources">Referral sources</Link>
         <Link className="text-[12.5px] text-muted hover:text-ink hover:underline" href="/prescriptions">Prescription log</Link>
       </div>
       <Suspense fallback={<div className="text-muted">Loading…</div>}>
