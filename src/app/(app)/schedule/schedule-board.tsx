@@ -12,7 +12,7 @@ import { decideOnlineBooking } from "@/app/booking-actions";
 import type { BookingSummary } from "@/server/booking";
 import { bookedConflict, cleanHours, DEFAULT_HOURS, dayOfWeek, workingOn, type ProviderAvail, type WeekHours } from "@/lib/availability";
 import { WeekGrid } from "./week-grid";
-import { AsapSection, LabBadge, LabSection, VisitTreatment, type VisitLabCase, type VisitProc } from "./visit-extras";
+import { AsapSection, LabBadge, LabSection, NextHygiene, VisitTreatment, type VisitLabCase, type VisitProc } from "./visit-extras";
 import { FillOpeningDialog } from "@/components/fill-opening";
 import { reassignAppointment } from "@/app/schedule-actions";
 import { FindTimeDialog, type FindPick } from "./find-time-dialog";
@@ -45,6 +45,7 @@ export function ScheduleBoard(props: {
   procedures: VisitProc[];
   asapCount: number;
   labCases: Record<number, VisitLabCase[]>;
+  nextHygiene: Record<number, { next: { date: string; startMin: number | null } | null; book: { recallTypeId: number; date: string } | null }>;
   initialSelectedId: number | null;
   initialSlot: { date: string; operatoryId: number; startMin: number; providerId: number; durationMin: number | null } | null;
   openFind: boolean;
@@ -483,6 +484,7 @@ export function ScheduleBoard(props: {
                 {values.get(selected.id)!.estimated ? " (estimated from the recall type; attach procedures for the exact amount)" : values.get(selected.id)!.cents === 0 ? " (nothing attached)" : ""}
               </div>
             )}
+            {props.nextHygiene[selected.id] && <NextHygiene info={props.nextHygiene[selected.id]} appt={selected} canEdit={canEdit} />}
             <VisitTreatment key={`tx-${selected.id}`} appt={selected} procs={procsByAppt.get(selected.id) ?? []} canEdit={canEdit} canChart={props.canChart} today={today} onError={setError} />
             <LabSection cases={props.labCases[selected.id]} patientId={selected.patientId} canEdit={canEdit} />
             <AsapSection key={`asap-${selected.id}`} appt={selected} canEdit={canEdit} onError={setError} onFindEarlier={() => router.push(`/recall/asap?earlier=${selected.id}`)} />

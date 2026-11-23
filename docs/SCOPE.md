@@ -99,7 +99,7 @@ Status key: ✅ built · 🟡 partial · ⬜ not started
 |---|---|
 | Production & collections by provider/date/location | 🟡 |
 | Day sheet, A/R aging, insurance aging | ✅ |
-| Scheduled vs. actual production against goal ✅ · case acceptance ✅ · hygiene reappointment rate ⬜ | 🟡 |
+| Scheduled vs. actual production against goal ✅ · case acceptance ✅ · hygiene reappointment rate ✅ | 🟡 |
 | Custom report builder / CSV export | ⬜ |
 
 ### 1.10 Platform & trust

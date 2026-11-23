@@ -254,6 +254,16 @@ Colours are the `--brand-*` and `--nav-*` tokens in `src/app/globals.css`.
   close a day so nothing can be back-dated into it (owner can reopen, audited).
 - **Reports** — production by provider, collections by source and method, A/R
   aging across all accounts, for any date range.
+  **Hygiene reappointment** (Reports → Hygiene reappointment): of the hygiene
+  visits in a range (finished cleaning / perio maintenance visits, or days that
+  work was charted), how many patients left with their next hygiene visit
+  booked by the end of the day; how many booked later (and how many days
+  later) or never; by provider and by month against a 90% target. Lists each
+  patient seen with no next hygiene visit on the books now (never booked, or
+  booked then cancelled / missed) with recall due date, last contact and
+  Book / Find time, and warns about hygiene patients in the office now who
+  aren't booked yet. On the schedule, a hygiene visit's panel says whether the
+  next one is booked, with a button to book it about one recall interval out.
 - **Dentrix migration** (Import data, owner only) — upload one CSV per list
   (patients, providers, insurance, fee schedule, procedures, appointments,
   ledger history *or* aging balances, recall, clinical notes); columns are

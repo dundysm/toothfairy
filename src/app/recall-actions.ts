@@ -326,7 +326,7 @@ export async function saveReminderRule(input: z.input<typeof ruleInput>): Promis
 
 // ---------------------------------------------------------------- booking helper
 
-export type RecallOption = { typeId: number; name: string; due: string; minutes: number; reason: string | null; remind: boolean; booked: boolean };
+export type RecallOption = { typeId: number; name: string; due: string; minutes: number; reason: string | null; remind: boolean; booked: boolean; bookedDate: string | null; bookedIsToday: boolean };
 
 /** A patient's active recalls, for the booking dialog to pre-select one and add x-rays that are due. */
 export async function recallOptionsFor(patientId: number): Promise<RecallOption[]> {
@@ -335,5 +335,5 @@ export async function recallOptionsFor(patientId: number): Promise<RecallOption[
   const rows = await loadRecallRows(ctx.db, ctx.practiceId, ctx.today, { patientId: pid });
   return rows
     .sort((a, b) => a.due.localeCompare(b.due))
-    .map((r) => ({ typeId: r.recallTypeId, name: r.typeName, due: r.due, minutes: r.minutes, reason: r.reason, remind: r.remind, booked: !!r.bookedId }));
+    .map((r) => ({ typeId: r.recallTypeId, name: r.typeName, due: r.due, minutes: r.minutes, reason: r.reason, remind: r.remind, booked: !!r.bookedId, bookedDate: r.bookedDate, bookedIsToday: r.bookedDate === ctx.today }));
 }

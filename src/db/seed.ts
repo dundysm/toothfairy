@@ -19,6 +19,7 @@ import { ensureRxDefaults, reviewRx, writeRx } from "./rx";
 import { createReferral, type NewReferral } from "./referrals";
 import { storeDocument } from "./doc-store";
 import { demoInsuranceCard, demoPdf } from "./demo-docs";
+import { hygieneEvents, hygieneVisits } from "./reappointment";
 
 /*
  * Demo practice. Runs once, when the database has no practices.
@@ -417,6 +418,7 @@ export async function seedDemoExtras(db: AnyDb): Promise<void> {
   await seedReferrals(db, P, todayISO(practice.timezone));
   await seedDocuments(db, P, todayISO(practice.timezone));
   await seedProductionGoals(db, P);
+  await seedReappointments(db, P, todayISO(practice.timezone));
   // online booking on, with the standard visit types (first time only)
   if (!practice.bookingSlug) {
     await ensureBookingDefaults(db, P);
@@ -1060,6 +1062,86 @@ async function seedReferrals(db: AnyDb, P: number, today: string) {
 // ---------------------------------------------------------------- production goals demo data
 
 /** Daily goals for the demo providers, and recall visit values that include the exam. Only where nothing is set. */
+// ---------------------------------------------------------------- hygiene reappointment demo data
+
+/**
+ * Most recent hygiene patients get their next cleaning about six months out,
+ * mostly booked on the day of the visit, some a few days later, a couple
+ * booked and then cancelled, and the rest never booked. First run only.
+ */
+async function seedReappointments(db: AnyDb, P: number, today: string) {
+  const [done] = await db.select({ id: s.auditEvents.id }).from(s.auditEvents).where(and(eq(s.auditEvents.practiceId, P), eq(s.auditEvents.action, "seed-reappoint"))).limit(1);
+  if (done) return;
+  const [cleaning] = await db.select().from(s.recallTypes).where(and(eq(s.recallTypes.practiceId, P), eq(s.recallTypes.name, "Cleaning & exam")));
+  const hygs = (await db.select().from(s.providers).where(and(eq(s.providers.practiceId, P), eq(s.providers.kind, "hygienist")))).filter((p) => p.defaultOperatoryId != null);
+  if (!cleaning || !hygs.length) return;
+  const sixMonths = (iso: string, sign = 1) => {
+    const d = new Date(iso + "T12:00:00Z");
+    d.setUTCMonth(d.getUTCMonth() + 6 * sign);
+    return d.toISOString().slice(0, 10);
+  };
+  // the demo schedule was all "booked" the moment it was seeded: give its visits believable booking dates
+  // (most cleanings booked at the visit six months before, everything else a few weeks ahead)
+  const allHyg = new Set((await db.select({ id: s.providers.id }).from(s.providers).where(and(eq(s.providers.practiceId, P), eq(s.providers.kind, "hygienist")))).map((p) => p.id));
+  const seeded = await db
+    .select({ id: s.appointments.id, date: s.appointments.date, providerId: s.appointments.providerId, recallTypeId: s.appointments.recallTypeId, createdAt: s.appointments.createdAt })
+    .from(s.appointments)
+    .where(and(eq(s.appointments.practiceId, P), eq(s.appointments.source, "staff")))
+    .orderBy(asc(s.appointments.id));
+  const pick = rng(777);
+  for (const a of seeded) {
+    const r = pick();
+    const day = (a.recallTypeId != null || allHyg.has(a.providerId)) && r < 0.8 ? sixMonths(a.date, -1) : addDays(a.date, -(5 + Math.floor(r * 25)));
+    if (day < a.createdAt.toISOString().slice(0, 10)) await db.update(s.appointments).set({ createdAt: new Date(`${day}T15:00:00Z`) }).where(eq(s.appointments.id, a.id));
+  }
+  const visits = (await hygieneVisits(db, P, addDays(today, -170), addDays(today, -1), today)).filter((v) => v.date < today);
+  const latest = new Map<number, (typeof visits)[number]>();
+  for (const v of visits) if (!latest.get(v.patientId) || v.date > latest.get(v.patientId)!.date) latest.set(v.patientId, v);
+  const events = await hygieneEvents(db, P, [...latest.keys()], addDays(today, -171));
+  const busy = await db
+    .select({ date: s.appointments.date, startMin: s.appointments.startMin, durationMin: s.appointments.durationMin, operatoryId: s.appointments.operatoryId, providerId: s.appointments.providerId })
+    .from(s.appointments)
+    .where(and(eq(s.appointments.practiceId, P), gte(s.appointments.date, today)));
+  const off = await db.select().from(s.providerTimeOff).where(eq(s.providerTimeOff.practiceId, P));
+  const free = (provId: number, opId: number, date: string, start: number) =>
+    !busy.some((b) => b.date === date && (b.operatoryId === opId || b.providerId === provId) && b.startMin < start + 60 && start < b.startMin + b.durationMin) &&
+    !off.some((o) => o.providerId === provId && o.startDate <= date && date <= o.endDate);
+  const rand = rng(4242);
+  for (const v of [...latest.values()].sort((a, b) => a.patientId - b.patientId)) {
+    if ((events.get(v.patientId) ?? []).some((e) => e.date > v.date && e.status !== "cancelled" && e.status !== "broken")) continue;
+    const r = rand();
+    if (r >= 0.85) continue; // never booked
+    const created = r < 0.7 ? v.date : r < 0.81 ? [addDays(v.date, 2 + Math.floor(rand() * 18)), today].sort()[0] : v.date;
+    const status = r >= 0.81 ? ("cancelled" as const) : rand() < 0.4 ? ("confirmed" as const) : ("scheduled" as const);
+    const hyg = hygs.find((h) => h.id === v.providerId) ?? hygs[v.patientId % hygs.length];
+    let placed = false;
+    for (let shift = 0; shift < 15 && !placed; shift++) {
+      const date = addDays(sixMonths(v.date), shift);
+      if ([0, 6].includes(new Date(date + "T12:00:00Z").getUTCDay()) || date <= addDays(today, 7)) continue;
+      for (const start of [480, 540, 600, 660, 780, 840, 900, 960]) {
+        if (!free(hyg.id, hyg.defaultOperatoryId!, date, start)) continue;
+        await db.insert(s.appointments).values({
+          practiceId: P,
+          patientId: v.patientId,
+          operatoryId: hyg.defaultOperatoryId!,
+          providerId: hyg.id,
+          date,
+          startMin: start,
+          durationMin: 60,
+          status,
+          reason: cleaning.reason ?? "Recall: exam, prophy",
+          recallTypeId: cleaning.id,
+          createdAt: new Date(`${created}T${String(14 + (start % 5)).padStart(2, "0")}:30:00Z`),
+        });
+        if (status !== "cancelled") busy.push({ date, startMin: start, durationMin: 60, operatoryId: hyg.defaultOperatoryId!, providerId: hyg.id });
+        placed = true;
+        break;
+      }
+    }
+  }
+  await db.insert(s.auditEvents).values({ practiceId: P, actor: "system", action: "seed-reappoint", entity: "practice", entityId: P });
+}
+
 async function seedProductionGoals(db: AnyDb, P: number) {
   const goals: Record<string, number> = { DDS1: 500000, DDS2: 450000, HYG1: 140000, HYG2: 140000 };
   const provs = await db.select().from(s.providers).where(eq(s.providers.practiceId, P));

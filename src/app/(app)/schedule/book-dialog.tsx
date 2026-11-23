@@ -14,11 +14,17 @@ import { labNotBack, PlannedChecklist } from "./visit-extras";
 type Hit = Awaited<ReturnType<typeof findPatients>>[number];
 export type BookPatient = Pick<Hit, "id" | "chartNo" | "firstName" | "lastName" | "birthDate" | "phone">;
 
+/**
+ * Still booked as far as a visit on `date` goes: the visit happening today doesn't count when
+ * booking the next one (booking the next cleaning before the patient leaves).
+ */
+const stillBooked = (o: RecallOption, date: string) => o.booked && !(o.bookedIsToday && o.bookedDate != null && date > o.bookedDate);
+
 /** Main recall's reason, plus any ride-along recalls (x-rays) that will be due by the visit. */
 function reasonFor(opts: RecallOption[], typeId: number | null, date: string) {
   const main = opts.find((o) => o.typeId === typeId);
   if (!main) return null;
-  const extras = opts.filter((o) => o.typeId !== typeId && !o.remind && o.due <= date && !o.booked && o.reason).map((o) => o.reason!);
+  const extras = opts.filter((o) => o.typeId !== typeId && !o.remind && o.due <= date && !stillBooked(o, date) && o.reason).map((o) => o.reason!);
   return [main.reason ?? main.name, ...extras].join(", ");
 }
 
@@ -140,7 +146,7 @@ export function BookDialog(props: {
     recallOptionsFor(patient.id).then((opts) => {
       if (!live) return;
       setOptions(opts);
-      const pick = preset?.recallTypeId ?? (isHyg ? (opts.find((o) => o.remind && !o.booked)?.typeId ?? null) : null);
+      const pick = preset?.recallTypeId ?? (isHyg ? (opts.find((o) => o.remind && !stillBooked(o, date))?.typeId ?? null) : null);
       setRecallTypeId(pick);
       const main = opts.find((o) => o.typeId === pick);
       if (main) {
@@ -288,7 +294,11 @@ export function BookDialog(props: {
           <input type="checkbox" checked={asap} onChange={(e) => setAsap(e.target.checked)} />
           Wants an earlier time if one opens (ASAP list)
         </label>
-        {chosen?.booked && <p className="mt-2 text-[12px] text-warn">{chosen.name} is already booked for this patient.</p>}
+        {chosen && stillBooked(chosen, date) && (
+          <p className="mt-2 text-[12px] text-warn">
+            {chosen.name} is already booked for this patient{chosen.bookedDate ? ` (${formatDate(chosen.bookedDate)})` : ""}.
+          </p>
+        )}
 
         {error && <p className="mt-3 text-[13px] text-danger">{error}</p>}
 

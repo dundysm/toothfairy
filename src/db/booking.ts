@@ -276,7 +276,7 @@ export async function createOnlineBooking(db: AnyDb, practice: Practice, input: 
   return { ...result, token, when, provider: providerName(prov), typeName: type.name, minutes: type.minutes, formsLink };
 }
 
-export async function bookingByToken(db: AnyDb, token: string) {
+export async function bookingByToken(db: AnyDb, token: string, now = new Date()) {
   if (!/^[A-Za-z0-9_-]{16,64}$/.test(token)) return null;
   const [row] = await db
     .select({ booking: s.onlineBookings, appt: s.appointments, practice: s.practices, type: s.bookingTypes, provider: s.providers })
@@ -287,15 +287,15 @@ export async function bookingByToken(db: AnyDb, token: string) {
     .leftJoin(s.providers, eq(s.providers.id, s.appointments.providerId))
     .where(eq(s.onlineBookings.tokenHash, hashToken(token)));
   if (!row) return null;
-  const e = earliestFor(row.practice, new Date());
-  const upcoming = row.appt.date > e.today || (row.appt.date === e.today && row.appt.startMin > localClock(new Date(), row.practice.timezone).minutes);
+  const e = earliestFor(row.practice, now);
+  const upcoming = row.appt.date > e.today || (row.appt.date === e.today && row.appt.startMin > localClock(now, row.practice.timezone).minutes);
   const cancellable = upcoming && !["cancelled", "broken", "complete"].includes(row.appt.status) && (row.appt.date > e.date || (row.appt.date === e.date && row.appt.startMin >= e.minutes));
   return { ...row, providerName: providerName(row.provider ?? undefined), upcoming, cancellable };
 }
 
 /** The patient cancels from their link (up to the practice's lead time before the visit). */
-export async function cancelByToken(db: AnyDb, token: string) {
-  const found = await bookingByToken(db, token);
+export async function cancelByToken(db: AnyDb, token: string, now = new Date()) {
+  const found = await bookingByToken(db, token, now);
   if (!found) throw new BookingError("This link isn't valid.");
   if (!found.cancellable) throw new BookingError("This visit can't be cancelled online any more. Please call the office.");
   const { booking, appt, practice } = found;

@@ -7,6 +7,8 @@ import { providerAvailability } from "@/db/provider-hours";
 import { asapCount, proceduresOn } from "@/db/followup";
 import { casesForAppointments } from "@/db/lab";
 import { recallValues } from "@/db/production";
+import { nextHygieneFor } from "@/db/reappointment";
+import { addMonths } from "@/lib/recall";
 import { isDevOutbox } from "@/jobs/transport";
 import { getAppointmentsForRange, getLocation, getPatient, listOperatories, listProviders } from "@/server/queries";
 import { listRecallTypes, reminderHistory } from "@/server/recall";
@@ -46,6 +48,17 @@ async function ScheduleData({ searchParams }: { searchParams: PageProps<"/schedu
   const procs = await proceduresOn(ctx.db, ctx.practiceId, appts.map((a) => a.id));
   const asapN = await asapCount(ctx.db, ctx.practiceId, ctx.today);
   const labCases = await casesForAppointments(ctx.db, ctx.practiceId, appts.map((a) => a.id), ctx.today);
+  // hygiene visits: is the next one booked? (shown in the side panel, so the desk can book it before the patient leaves)
+  const nextHyg = await nextHygieneFor(ctx.db, ctx.practiceId, appts.map((a) => ({ id: a.id, patientId: a.patientId, date: a.date })));
+  const hygType = recallTypes.find((t) => t.remind) ?? null;
+  const weekday = (d: string): string => ([0, 6].includes(dayOfWeek(d)) ? weekday(addDays(d, 1)) : d);
+  const nextHygiene = Object.fromEntries(
+    Object.entries(nextHyg).map(([id, next]) => {
+      const a = appts.find((x) => x.id === Number(id))!;
+      const rt = recallTypes.find((t) => t.id === a.recallTypeId && t.remind) ?? hygType;
+      return [id, { next, book: rt ? { recallTypeId: rt.id, date: weekday(addMonths(a.date, rt.intervalMonths)) } : null }];
+    }),
+  );
   const selectId = Number(sp.appt);
   // from Find a time: /schedule?date=…&slot=<chair>:<start>:<provider>&len=<minutes>
   const slotMatch = typeof sp.slot === "string" ? /^(\d+):(\d+):(\d+)$/.exec(sp.slot) : null;
@@ -84,6 +97,7 @@ async function ScheduleData({ searchParams }: { searchParams: PageProps<"/schedu
       procedures={procs}
       asapCount={asapN}
       labCases={labCases}
+      nextHygiene={nextHygiene}
       initialSlot={initialSlot}
       openFind={sp.find === "1"}
       findPreset={{ durationMin: Number.isInteger(len) && len >= 5 && len <= 480 ? len : null, providerId: providers.find((p) => p.id === Number(sp.prov))?.id ?? null }}

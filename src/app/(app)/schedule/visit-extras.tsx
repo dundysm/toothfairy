@@ -235,3 +235,28 @@ export function LabSection({ cases, patientId, canEdit }: { cases: VisitLabCase[
     </div>
   );
 }
+
+/** Hygiene visits: whether the next one is booked, so the desk can book it before the patient leaves. */
+export function NextHygiene({ info, appt, canEdit }: { info: { next: { date: string; startMin: number | null } | null; book: { recallTypeId: number; date: string } | null }; appt: { patientId: number; status: string }; canEdit: boolean }) {
+  const here = appt.status === "arrived" || appt.status === "seated" || appt.status === "complete";
+  if (info.next) {
+    return (
+      <div className="mt-3 text-[12px] text-muted">
+        Next hygiene visit: <span className="font-medium text-ink">{formatDate(info.next.date)}{info.next.startMin != null ? ` ${minToLabel(info.next.startMin)}` : ""}</span>
+      </div>
+    );
+  }
+  return (
+    <div className={`mt-3 flex flex-wrap items-center gap-2 rounded-md border px-2.5 py-1.5 text-[12px] ${here ? "border-warn/30 bg-warn-soft text-warn" : "border-line text-muted"}`}>
+      <span>
+        <strong>Next hygiene visit not booked.</strong>
+        {here ? " Book it before they leave." : ""}
+      </span>
+      {canEdit && info.book && (
+        <Link className="btn btn-sm ml-auto" href={`/schedule?date=${info.book.date}&book=${appt.patientId}&recall=${info.book.recallTypeId}`}>
+          Book next visit
+        </Link>
+      )}
+    </div>
+  );
+}

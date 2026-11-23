@@ -10,6 +10,8 @@ import { scheduledVsActual } from "@/db/production";
 import { goalPercent } from "@/lib/production";
 import { plansPresented } from "@/db/followup";
 import { acceptance } from "@/lib/treatment-followup";
+import { reappointmentReport } from "@/db/reappointment";
+import { REAPPOINT_TARGET_PCT, reappointStats } from "@/lib/reappointment";
 
 export const metadata: Metadata = { title: "Reports" };
 
@@ -18,6 +20,7 @@ export default function ReportsPage({ searchParams }: PageProps<"/reports">) {
     <div className="p-6">
       <div className="mb-4 flex items-baseline gap-4">
         <h1 className="text-[17px] font-semibold tracking-tight">Reports</h1>
+        <Link className="text-[12.5px] text-muted hover:text-ink hover:underline" href="/reports/hygiene">Hygiene reappointment</Link>
         <Link className="text-[12.5px] text-muted hover:text-ink hover:underline" href="/referrals/sources">Referral sources</Link>
         <Link className="text-[12.5px] text-muted hover:text-ink hover:underline" href="/prescriptions">Prescription log</Link>
       </div>
@@ -39,6 +42,8 @@ async function Reports({ searchParams }: { searchParams: PageProps<"/reports">["
   const ledger = await ledgerTotalsByKind(ctx, from, to);
   const aging = await practiceAging(ctx);
   const cases = acceptance(await plansPresented(ctx.db, ctx.practiceId, from, to));
+  const hyg = await reappointmentReport(ctx.db, ctx.practiceId, from, to, ctx.today);
+  const reappt = reappointStats(hyg.visits);
   const sva = await scheduledVsActual(ctx.db, ctx.practiceId, from, to, ctx.today);
   const svaTotal = sva.reduce((a, r) => ({ scheduled: a.scheduled + r.scheduledCents, actual: a.actual + r.actualCents, lost: a.lost + r.lostCents, goal: a.goal + (r.goalCents ?? 0), goalToDate: a.goalToDate + (r.goalToDateCents ?? 0) }), { scheduled: 0, actual: 0, lost: 0, goal: 0, goalToDate: 0 });
 
@@ -176,6 +181,27 @@ async function Reports({ searchParams }: { searchParams: PageProps<"/reports">["
           </tbody>
         </table>
         {cases.presented > 0 && <p className="px-4 py-2 text-[12px] text-muted">Acceptance: {cases.ratePct}% of plans, {cases.dollarRatePct}% of dollars.</p>}
+      </div>
+
+      <div className="card overflow-hidden">
+        <div className="flex items-baseline gap-3 border-b border-line px-4 py-2.5">
+          <h2 className="text-[13px] font-semibold">Hygiene reappointment</h2>
+          <p className="text-[11.5px] text-muted">Hygiene visits in this range where the patient left with the next one booked. Target {REAPPOINT_TARGET_PCT}%.</p>
+          <Link className="ml-auto text-[12px] text-accent hover:underline" href={`/reports/hygiene?from=${from}&to=${to}`}>By provider, by month, and who to call →</Link>
+        </div>
+        <table className="table">
+          <thead><tr><th className="text-right">Visits</th><th className="text-right">Booked before leaving</th><th className="text-right">Booked later</th><th className="text-right">Not booked</th><th className="text-right">Rate</th><th className="text-right">Still to book</th></tr></thead>
+          <tbody className="tabular-nums">
+            <tr>
+              <td className="text-right">{reappt.visits}</td>
+              <td className="text-right">{reappt.reappointed}</td>
+              <td className="text-right">{reappt.bookedLater}</td>
+              <td className="text-right">{reappt.notBooked}</td>
+              <td className={`text-right font-semibold ${reappt.ratePct == null ? "text-muted" : reappt.ratePct >= REAPPOINT_TARGET_PCT ? "text-accent" : reappt.ratePct < 70 ? "text-danger" : "text-warn"}`}>{reappt.ratePct == null ? "—" : `${reappt.ratePct}%`}</td>
+              <td className={`text-right ${hyg.call.length ? "text-warn" : "text-muted"}`}>{hyg.call.length}</td>
+            </tr>
+          </tbody>
+        </table>
       </div>
 
       <div className="card overflow-hidden">

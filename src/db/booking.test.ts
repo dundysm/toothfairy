@@ -104,9 +104,9 @@ describe("online booking", () => {
     expect(appt.pendingApproval).toBe(false);
     await expect(decideBooking(db, practice.id, r.bookingId, "decline", user, { baseUrl: "http://t" })).rejects.toThrow(/already booked/);
 
-    const found = await bookingByToken(db, r.token);
+    const found = await bookingByToken(db, r.token, SUNDAY_10AM);
     expect(found?.cancellable).toBe(true);
-    await cancelByToken(db, r.token);
+    await cancelByToken(db, r.token, SUNDAY_10AM);
     [appt] = await db.select().from(s.appointments).where(eq(s.appointments.id, r.appointmentId));
     expect(appt.status).toBe("cancelled");
     expect((await availableSlots(db, practice, tooth, MONDAY, 1, SUNDAY_10AM))[0].slots[0].startMin).toBe(480); // open again
