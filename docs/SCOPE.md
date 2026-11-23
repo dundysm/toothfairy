@@ -53,7 +53,7 @@ Status key: ✅ built · 🟡 partial · ⬜ not started
 | Chart existing work, conditions, planned treatment, completed work | 🟡 |
 | Perio chart (6-point probing, bleeding, recession, mobility, furcation) | ✅ |
 | Clinical notes with templates, signed + locked | ✅ |
-| Prescriptions | ⬜ |
+| Prescriptions — Rx list with usual directions, write from the patient (allergy classes incl. penicillin→cephalosporin, blood thinners + NSAIDs, codeine under 12, repeats), DEA check digit + schedule refill limits, printed pad (DEA only on controlled, quantity in words), void, prescription log ✅ · e-prescribing / EPCS (Surescripts) ⬜ | 🟡 |
 | Imaging: mounts, viewer, compare, DICOM (uncompressed / JPEG baseline) ✅ · bridge agent to launch imaging software + import its exports ✅ · tested with a real sensor / vendor ⬜ · compressed DICOM, CBCT volumes, direct TWAIN capture, claim attachments ⬜ | 🟡 |
 
 ### 1.5 Treatment planning
@@ -155,4 +155,5 @@ Status key: ✅ built · 🟡 partial · ⬜ not started
 - **Card processor** — merchant agreement.
 - **HIPAA** — BAAs with hosting, SMS, email providers; risk assessment.
 - **SMS** — 10DLC registration for reminders.
+- **E-prescribing** — Surescripts certification (usually through a partner such as DrFirst or DoseSpot); controlled substances (EPCS) also need DEA-compliant two-factor signing and an audit. Until then prescriptions are printed and signed.
 - **Imaging software** — each vendor documents its own bridge (command line or patient file); confirm with the vendor and test on a real operatory PC before go-live.

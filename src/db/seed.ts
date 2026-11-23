@@ -15,6 +15,7 @@ import { ensureFormDefaults } from "./forms";
 import { canonical } from "../lib/forms";
 import { addWorkingDays, subtractWorkingDays } from "../lib/lab";
 import { createLabCase, markReceived, markSeated, markSent, remakeCase } from "./lab";
+import { ensureRxDefaults, reviewRx, writeRx } from "./rx";
 
 /*
  * Demo practice. Runs once, when the database has no practices.
@@ -409,6 +410,7 @@ export async function seedDemoExtras(db: AnyDb): Promise<void> {
   await seedProviderHours(db, P, todayISO(practice.timezone));
   await seedFollowup(db, P, todayISO(practice.timezone));
   await seedLabs(db, P, todayISO(practice.timezone));
+  await seedRx(db, P, todayISO(practice.timezone));
   // online booking on, with the standard visit types (first time only)
   if (!practice.bookingSlug) {
     await ensureBookingDefaults(db, P);
@@ -935,6 +937,55 @@ async function seedLabs(db: AnyDb, P: number, today: string) {
       if (d) await db.update(s.labCaseEvents).set({ createdAt: new Date(`${d}T${e.kind === "created" ? "14" : e.kind === "sent" ? "15" : "16"}:00:00Z`) }).where(eq(s.labCaseEvents.id, e.id));
     }
   }
+}
+
+// ---------------------------------------------------------------- prescriptions demo data
+
+/** DEA numbers and licenses for the demo dentists, the starting Rx list, and a few prescriptions written lately. */
+async function seedRx(db: AnyDb, P: number, today: string) {
+  await ensureRxDefaults(db, P);
+  const provs = await db.select().from(s.providers).where(eq(s.providers.practiceId, P));
+  const demoIds: Record<string, { dea: string; license: string }> = { DDS1: { dea: "BR1234563", license: "NC-DDS 7781" }, DDS2: { dea: "BW2468139", license: "NC-DDS 8120" } };
+  for (const p of provs) {
+    const d = demoIds[p.abbr];
+    if (d && !p.dea) await db.update(s.providers).set(d).where(eq(s.providers.id, p.id));
+  }
+  const [any] = await db.select({ id: s.prescriptions.id }).from(s.prescriptions).where(eq(s.prescriptions.practiceId, P)).limit(1);
+  if (any) return;
+  const dds1 = provs.find((p) => p.abbr === "DDS1");
+  const dds2 = provs.find((p) => p.abbr === "DDS2");
+  if (!dds1 || !dds2) return;
+  const tpl = await db.select().from(s.rxTemplates).where(eq(s.rxTemplates.practiceId, P));
+  const pick = (drug: string, strength?: string) => tpl.find((t) => t.drug === drug && (!strength || t.strength === strength) && t.category !== "Premedication") ?? tpl.find((t) => t.drug === drug);
+  const pts = await db.select().from(s.patients).where(and(eq(s.patients.practiceId, P), eq(s.patients.status, "active"))).orderBy(asc(s.patients.id));
+  const adult = (p: (typeof pts)[number]) => !p.birthDate || p.birthDate < addDays(today, -365 * 18);
+  const used = new Set<number>();
+  const find = (ok: (p: (typeof pts)[number]) => boolean) => {
+    const p = pts.find((x) => !used.has(x.id) && adult(x) && ok(x));
+    if (p) used.add(p.id);
+    return p;
+  };
+  const write = async (patient: (typeof pts)[number] | undefined, t: (typeof tpl)[number] | undefined, prov: typeof dds1, daysAgo: number) => {
+    if (!patient || !t) return null;
+    const input = { patientId: patient.id, providerId: prov.id, templateId: t.id, drug: t.drug, strength: t.strength, form: t.form, quantity: t.quantity, sig: t.sig, refills: t.refills, schedule: t.schedule, dispenseAsWritten: t.dispenseAsWritten, note: t.note };
+    const day = addDays(today, -daysAgo);
+    const warns = (await reviewRx(db, P, input, day)).filter((i) => i.level === "warn").map((i) => i.text);
+    const r = await writeRx(db, P, null, input, warns, day);
+    if (!("id" in r)) return null;
+    await db.update(s.prescriptions).set({ printCount: 1, createdAt: new Date(`${day}T15:00:00Z`) }).where(eq(s.prescriptions.id, r.id));
+    return r.id;
+  };
+  const noAllergy = (p: (typeof pts)[number]) => !p.allergies;
+  const extraction = find(noAllergy);
+  await write(extraction, pick("Amoxicillin", "500 mg"), dds1, 40);
+  await write(extraction, pick("Ibuprofen", "600 mg"), dds1, 40);
+  await write(find((p) => noAllergy(p) && !p.medicalAlerts), pick("Acetaminophen/Codeine"), dds2, 20);
+  await write(find((p) => /penicillin/i.test(p.allergies ?? "")), pick("Clindamycin"), dds1, 10);
+  await write(find(noAllergy), pick("Chlorhexidine gluconate"), dds2, 5);
+  const premed = find((p) => /premedicate/i.test(p.medicalAlerts ?? "") && !/penicillin/i.test(p.allergies ?? ""));
+  await write(premed, tpl.find((t) => t.category === "Premedication" && t.drug === "Amoxicillin"), dds1, 3);
+  const wrong = await write(find(noAllergy), pick("Ibuprofen", "800 mg"), dds2, 2);
+  if (wrong) await db.update(s.prescriptions).set({ voidedAt: new Date(`${addDays(today, -2)}T16:00:00Z`), voidReason: "Wrong strength; rewritten as 600 mg" }).where(eq(s.prescriptions.id, wrong));
 }
 
 // ---------------------------------------------------------------- patient forms demo data

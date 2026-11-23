@@ -38,6 +38,8 @@ import { ImagingTab } from "./imaging-tab";
 import { lastMedicalHistory, patientForms } from "@/server/forms";
 import { FormsTab } from "./forms-tab";
 import { LabTab } from "./lab-tab";
+import { RxTab } from "./rx-tab";
+import { listRxTemplates, patientRx } from "@/db/rx";
 import { closedDates, labCaseRows, listLabs } from "@/db/lab";
 
 const TABS = [
@@ -46,6 +48,7 @@ const TABS = [
   { key: "imaging", label: "Imaging" },
   { key: "notes", label: "Clinical notes" },
   { key: "plans", label: "Treatment plans" },
+  { key: "rx", label: "Prescriptions" },
   { key: "lab", label: "Lab cases" },
   { key: "ledger", label: "Ledger" },
   { key: "claims", label: "Claims" },
@@ -330,6 +333,19 @@ async function PatientView({ params, searchParams }: Pick<Props, "params" | "sea
           </div>
         )}
 
+        {tab === "rx" && !ctx.can("chart.view") && <NoAccess role={ctx.user.role} what="prescriptions" />}
+        {tab === "rx" && ctx.can("chart.view") && (
+          <RxTab
+            key={patient.id}
+            patient={{ id: patient.id, name: `${patient.firstName} ${patient.lastName}`, allergies: patient.allergies, medicalAlerts: patient.medicalAlerts, age }}
+            rows={await patientRx(ctx.db, ctx.practiceId, patient.id)}
+            templates={(await listRxTemplates(ctx.db, ctx.practiceId)).filter((r) => r.active).map((r) => ({ id: r.id, category: r.category, drug: r.drug, strength: r.strength, form: r.form, quantity: r.quantity, sig: r.sig, refills: r.refills, schedule: r.schedule, dispenseAsWritten: r.dispenseAsWritten, note: r.note }))}
+            prescribers={providers.filter((p) => p.kind === "dentist").map((p) => ({ id: p.id, name: `${p.firstName} ${p.lastName}`, hasDea: !!p.dea }))}
+            defaultPrescriberId={providers.find((p) => p.id === ctx.user.providerId && p.kind === "dentist")?.id ?? (provider?.kind === "dentist" ? provider.id : null)}
+            canWrite={ctx.can("rx.write")}
+            canManageList={ctx.can("templates.manage")}
+          />
+        )}
         {tab === "lab" && !ctx.can("schedule.view") && <NoAccess role={ctx.user.role} what="lab cases" />}
         {tab === "lab" && ctx.can("schedule.view") && (
           <LabTab

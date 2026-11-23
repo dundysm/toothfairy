@@ -50,7 +50,7 @@ export function PracticeForm({ practice }: { practice: Practice }) {
   );
 }
 
-export function ProviderRow({ provider }: { provider: { id: number; firstName: string; lastName: string; abbr: string; npi: string | null; kind: string; color: string } }) {
+export function ProviderRow({ provider }: { provider: { id: number; firstName: string; lastName: string; abbr: string; npi: string | null; dea: string | null; license: string | null; kind: string; color: string } }) {
   const [state, action, pending] = useActionState(updateProvider, null);
   return (
     <form action={action} className="flex flex-wrap items-end gap-2 px-4 py-3">
@@ -72,6 +72,23 @@ export function ProviderRow({ provider }: { provider: { id: number; firstName: s
         <label className="label" htmlFor={`npi${provider.id}`}>NPI</label>
         <input id={`npi${provider.id}`} name="npi" className="input w-32 font-mono" defaultValue={provider.npi ?? ""} />
       </div>
+      {provider.kind === "dentist" ? (
+        <>
+          <div>
+            <label className="label" htmlFor={`dea${provider.id}`}>DEA #</label>
+            <input id={`dea${provider.id}`} name="dea" className="input w-32 font-mono" defaultValue={provider.dea ?? ""} placeholder="for controlled Rx" />
+          </div>
+          <div>
+            <label className="label" htmlFor={`lic${provider.id}`}>State license</label>
+            <input id={`lic${provider.id}`} name="license" className="input w-28" defaultValue={provider.license ?? ""} />
+          </div>
+        </>
+      ) : (
+        <>
+          <input type="hidden" name="dea" value={provider.dea ?? ""} />
+          <input type="hidden" name="license" value={provider.license ?? ""} />
+        </>
+      )}
       <span className="mb-2 text-xs text-muted capitalize">{provider.kind}</span>
       <button className="btn btn-sm mb-0.5 ml-auto" disabled={pending}>{pending ? "Saving…" : "Save"}</button>
       {state?.error && <span className="w-full text-[12px] text-danger">{state.error}</span>}

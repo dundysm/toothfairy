@@ -6,6 +6,7 @@ import { unstable_rethrow } from "next/navigation";
 import { z } from "zod";
 import { schema as s } from "@/db";
 import { npiValid } from "@/lib/claim-check";
+import { deaValid } from "@/lib/rx";
 import { audit, requirePermission } from "@/lib/session";
 
 export type PracticeState = { ok: boolean; error?: string } | null;
@@ -62,15 +63,18 @@ export async function updateProvider(_prev: PracticeState, form: FormData): Prom
         lastName: z.string().trim().min(1).max(60),
         abbr: z.string().trim().min(1).max(8),
         npi: opt(10).refine((n) => !n || npiValid(n), "That isn't a valid NPI (check the digits)"),
+        dea: opt(9).transform((d) => d?.toUpperCase() ?? null),
+        license: opt(40),
       })
+      .refine((p) => !p.dea || deaValid(p.dea, p.lastName), { message: "That DEA number doesn't check out (two letters, the second your last initial, then seven digits)" })
       .parse(Object.fromEntries(form));
     const res = await ctx.db
       .update(s.providers)
-      .set({ firstName: v.firstName, lastName: v.lastName, abbr: v.abbr, npi: v.npi })
+      .set({ firstName: v.firstName, lastName: v.lastName, abbr: v.abbr, npi: v.npi, dea: v.dea, license: v.license })
       .where(and(eq(s.providers.practiceId, ctx.practiceId), eq(s.providers.id, v.id)))
       .returning({ id: s.providers.id });
     if (!res.length) throw new Error("Provider not found");
-    await audit(ctx, "update", "provider", v.id, { npi: v.npi });
+    await audit(ctx, "update", "provider", v.id, { npi: v.npi, dea: v.dea ? "set" : null, license: v.license });
     refresh();
     return { ok: true };
   } catch (e) {

@@ -42,7 +42,7 @@ async function Settings() {
         <p className="px-4 pt-2 text-xs text-muted">Each treating dentist and hygienist needs their own (type 1) NPI on claims.</p>
         <div className="divide-y divide-line">
           {providers.map((pr) => (
-            <ProviderRow key={pr.id} provider={{ id: pr.id, firstName: pr.firstName, lastName: pr.lastName, abbr: pr.abbr, npi: pr.npi, kind: pr.kind, color: pr.color }} />
+            <ProviderRow key={pr.id} provider={{ id: pr.id, firstName: pr.firstName, lastName: pr.lastName, abbr: pr.abbr, npi: pr.npi, dea: pr.dea, license: pr.license, kind: pr.kind, color: pr.color }} />
           ))}
         </div>
       </section>

@@ -99,6 +99,13 @@
       "when": 1795404104852,
       "tag": "0013_lab_cases",
       "breakpoints": true
+    },
+    {
+      "idx": 14,
+      "version": "7",
+      "when": 1795406423283,
+      "tag": "0014_prescriptions",
+      "breakpoints": true
     }
   ]
 }

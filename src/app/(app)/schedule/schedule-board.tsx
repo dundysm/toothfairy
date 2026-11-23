@@ -197,7 +197,7 @@ export function ScheduleBoard(props: {
 
       {view === "day" && (
         <div className="flex flex-wrap items-center gap-x-4 gap-y-1 border-b border-line bg-panel px-5 py-1.5 text-[11.5px]">
-          <span className="font-medium text-muted">{date === today ? "Today&apos;s providers" : "Providers"}</span>
+          <span className="font-medium text-muted">{date === today ? "Today’s providers" : "Providers"}</span>
           {providers.map((p) => {
             const a = avail[p.id];
             const w = a ? workingOn(a, date) : null;

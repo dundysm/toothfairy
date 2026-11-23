@@ -82,6 +82,18 @@ Colours are the `--brand-*` and `--nav-*` tokens in `src/app/globals.css`.
   the schedule shows a LAB tag (red when it won't be back in time) and booking
   warns when picked treatment is still at the lab. Completing a case's last
   procedure marks it seated. Printable lab slip; lab fees by lab for the year.
+- **Prescriptions** — the practice's Rx list (common dental antibiotics,
+  premeds, pain, rinses, fluoride; usual adult directions) and a Prescriptions
+  tab on each patient. Writing one checks the patient's allergies (by drug
+  group, with penicillin → cephalosporin cross-reactivity), blood thinners with
+  NSAIDs, codeine/tramadol under 12, and the same drug in the last two weeks;
+  each warning must be ticked, and is kept with the prescription. Controlled
+  substances need the dentist's DEA number (check digit validated under
+  Practice → Providers); Schedule II can't have refills, III–V at most five.
+  The printed pad shows the DEA number only on controlled prescriptions and
+  writes their quantity in words; later copies say "reprint". Void with a
+  reason. Prescription log (Reports → Prescription log), filterable to
+  controlled substances. Not e-prescribing: that needs Surescripts.
 - **Patients** — search by name, phone, chart #, DOB; create / edit; families
   with a guarantor who owns the account; medical alerts and allergies shown in
   red/orange everywhere.

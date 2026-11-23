@@ -96,6 +96,8 @@ export const providers = pgTable("providers", {
   abbr: text("abbr").notNull(),
   color: text("color").notNull().default("#5b8def"),
   npi: text("npi"),
+  dea: text("dea"), // DEA registration: needed to prescribe controlled substances
+  license: text("license"), // state license number, printed on prescriptions
   active: boolean("active").notNull().default(true),
   // weekly working hours, same shape as locations.hours; null = the office's hours
   hours: jsonb("hours").$type<Record<string, { start: number; end: number }[]>>(),
@@ -1117,4 +1119,57 @@ export const labCaseEvents = pgTable(
     createdAt: createdAt(),
   },
   (t) => [index("lab_case_events_case").on(t.labCaseId)],
+);
+
+// ---------------------------------------------------------------- prescriptions
+
+export const rxSchedule = pgEnum("rx_schedule", ["II", "III", "IV", "V"]); // DEA controlled-substance schedule
+
+/** The practice's Rx list: drugs it prescribes often, with the usual directions. */
+export const rxTemplates = pgTable("rx_templates", {
+  id: serial("id").primaryKey(),
+  practiceId: integer("practice_id").notNull().references(() => practices.id),
+  category: text("category").notNull().default("Other"), // Antibiotic, Pain, Premedication, Rinse, Fluoride…
+  drug: text("drug").notNull(), // "Amoxicillin"
+  strength: text("strength"), // "500 mg"
+  form: text("form"), // "capsule"
+  quantity: integer("quantity").notNull(),
+  sig: text("sig").notNull(), // directions for the patient
+  refills: integer("refills").notNull().default(0),
+  schedule: rxSchedule("schedule"),
+  dispenseAsWritten: boolean("dispense_as_written").notNull().default(false),
+  note: text("note"), // to the pharmacist
+  active: boolean("active").notNull().default(true),
+  sort: integer("sort").notNull().default(0),
+});
+
+export const prescriptions = pgTable(
+  "prescriptions",
+  {
+    id: serial("id").primaryKey(),
+    practiceId: integer("practice_id").notNull().references(() => practices.id),
+    patientId: integer("patient_id").notNull().references(() => patients.id),
+    providerId: integer("provider_id").notNull().references(() => providers.id), // prescriber
+    templateId: integer("template_id").references(() => rxTemplates.id),
+    drug: text("drug").notNull(),
+    strength: text("strength"),
+    form: text("form"),
+    quantity: integer("quantity").notNull(),
+    sig: text("sig").notNull(),
+    refills: integer("refills").notNull().default(0),
+    schedule: rxSchedule("schedule"),
+    dispenseAsWritten: boolean("dispense_as_written").notNull().default(false),
+    note: text("note"),
+    writtenOn: date("written_on").notNull(),
+    // warnings shown when it was written and accepted by the prescriber
+    warnings: jsonb("warnings").$type<string[]>().notNull().default([]),
+    printCount: integer("print_count").notNull().default(0),
+    lastPrintedAt: timestamp("last_printed_at", { withTimezone: true }),
+    voidedAt: timestamp("voided_at", { withTimezone: true }),
+    voidedBy: integer("voided_by").references(() => users.id),
+    voidReason: text("void_reason"),
+    createdBy: integer("created_by").references(() => users.id),
+    createdAt: createdAt(),
+  },
+  (t) => [index("prescriptions_patient").on(t.patientId), index("prescriptions_day").on(t.practiceId, t.writtenOn)],
 );
