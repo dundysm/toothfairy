@@ -29,6 +29,7 @@ export function BookDialog(props: {
   avail?: Record<number, ProviderAvail>;
   defaultProviderId?: number;
   startMin: number;
+  durationMin?: number; // e.g. from Find a time
   slotMin: number;
   opensMin: number;
   closesMin: number;
@@ -58,7 +59,7 @@ export function BookDialog(props: {
   const [providerId, setProviderId] = useState(defaultProv?.id ?? 0);
   const [operatoryId, setOperatoryId] = useState(operatory.id);
   const [startMin, setStartMin] = useState(props.startMin);
-  const [durationMin, setDurationMin] = useState(isHyg ? 60 : 30);
+  const [durationMin, setDurationMin] = useState(props.durationMin ?? (isHyg ? 60 : 30));
   const [reason, setReason] = useState(isHyg && !preset ? "Recall: exam, prophy, BWX" : "");
   const [recallTypeId, setRecallTypeId] = useState<number | null>(preset?.recallTypeId ?? null);
   const [options, setOptions] = useState<RecallOption[]>([]);

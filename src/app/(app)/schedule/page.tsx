@@ -46,12 +46,21 @@ async function ScheduleData({ searchParams }: { searchParams: PageProps<"/schedu
   const asapN = await asapCount(ctx.db, ctx.practiceId, ctx.today);
   const labCases = await casesForAppointments(ctx.db, ctx.practiceId, appts.map((a) => a.id), ctx.today);
   const selectId = Number(sp.appt);
+  // from Find a time: /schedule?date=…&slot=<chair>:<start>:<provider>&len=<minutes>
+  const slotMatch = typeof sp.slot === "string" ? /^(\d+):(\d+):(\d+)$/.exec(sp.slot) : null;
+  const len = Number(sp.len);
+  const initialSlot =
+    slotMatch && ops.some((o) => o.id === Number(slotMatch[1])) && providers.some((p) => p.id === Number(slotMatch[3]))
+      ? { date, operatoryId: Number(slotMatch[1]), startMin: Number(slotMatch[2]), providerId: Number(slotMatch[3]), durationMin: Number.isInteger(len) && len >= 5 && len <= 480 ? len : null }
+      : null;
   // booking from the recall list: /schedule?date=…&book=<patientId>&recall=<typeId>
   const bookId = Number(sp.book);
   const bookPatient = ctx.can("schedule.edit") && Number.isInteger(bookId) && bookId > 0 ? await getPatient(ctx, bookId) : null;
   const bookRecall = recallTypes.find((t) => t.id === Number(sp.recall)) ?? null;
   return (
     <ScheduleBoard
+      // a new picked slot or search reopens the dialog (the board otherwise stays mounted between days)
+      key={`${typeof sp.slot === "string" ? sp.slot : ""}|${sp.find === "1" ? "find" : ""}`}
       date={date}
       view={view}
       weekStart={from}
@@ -72,6 +81,9 @@ async function ScheduleData({ searchParams }: { searchParams: PageProps<"/schedu
       procedures={procs}
       asapCount={asapN}
       labCases={labCases}
+      initialSlot={initialSlot}
+      openFind={sp.find === "1"}
+      findPreset={{ durationMin: Number.isInteger(len) && len >= 5 && len <= 480 ? len : null, providerId: providers.find((p) => p.id === Number(sp.prov))?.id ?? null }}
       initialSelectedId={Number.isInteger(selectId) && appts.some((a) => a.id === selectId) ? selectId : null}
       canChart={ctx.can("chart.edit")}
       practice={{ name: ctx.practice.name, phone: ctx.practice.phone ?? "the office" }}

@@ -58,6 +58,14 @@ Colours are the `--brand-*` and `--nav-*` tokens in `src/app/globals.css`.
   time off. Time they aren't working is shaded; visits booked while their
   provider is off get a ⚠ and can be handed to another provider from the side
   panel; booking warns but allows; online booking only offers working hours.
+  **Find a time** (schedule header, the patient header, and the recall and
+  unscheduled treatment lists): length, a provider or any dentist / hygienist,
+  chair, days of the week and time of day; it lists the first openings on each
+  of the next days that have any (a chair and the provider both free, the
+  provider working, not overlapping the patient's own visits), with how long
+  each stays open. From the unscheduled list the length and dentist come from
+  the next planned phase; from recall, the visit length and any hygienist.
+  Book opens the booking form at that time with everything filled in.
 - **Follow-up lists** (Recall & lists) — **Unscheduled treatment**: patients
   with planned procedures not on a live future visit, biggest first, with
   filters (plan accepted/proposed, provider, amount, age), next visit, last

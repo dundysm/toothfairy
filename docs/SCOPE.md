@@ -40,7 +40,7 @@ Status key: ✅ built · 🟡 partial · ⬜ not started
 | Day view by operatory, 10/15-min slots | ✅ |
 | Book / move / cancel / mark broken; appointment status flow (scheduled → confirmed → arrived → seated → complete) | 🟡 |
 | Week view (everyone, one provider or one chair), provider hours and time off shown, multi-location ⬜ | 🟡 |
-| Find next available slot (online booking ✅; earlier times for ASAP visits ✅; general staff-side search ⬜) | 🟡 |
+| Find next available slot — online booking ✅; earlier times for ASAP visits ✅; staff "Find a time" (length, provider or kind, chair, days, time of day; respects provider hours, time off and the patient's own visits; from the schedule, patient, recall and unscheduled lists) ✅ | ✅ |
 | ASAP list (preferences, fill openings from cancellations, earlier-time finder, text offers) ✅ · unscheduled treatment list (procedures attached to visits, book next phase, follow-up log) ✅ | ✅ |
 | Recall (continuing care) — types, due dates from history, recall list, contact log, book from list | ✅ |
 | Lab cases — lab directory with turnaround (per-code overrides), cases tied to planned procedures, sent / due / received / seated, remakes, printable lab slip, LAB badge + warnings on the schedule, lab bills by lab ✅ · lab portals / digital scan upload ⬜ | ✅ |

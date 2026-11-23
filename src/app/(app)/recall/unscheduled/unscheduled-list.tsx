@@ -159,6 +159,7 @@ export function UnscheduledList(props: {
                     <td className="whitespace-nowrap print:hidden">
                       <div className="flex justify-end gap-1.5">
                         <Link className="btn btn-primary btn-sm" href={`/schedule?date=${today}&book=${r.patientId}&tx=1`}>Book</Link>
+                        <Link className="btn btn-sm" href={`/schedule?date=${today}&find=1&book=${r.patientId}&tx=1`}>Find time</Link>
                         <button className="btn btn-sm" onClick={() => setDialog({ kind: "log", row: r })}>Log call</button>
                         <button className="btn btn-sm" onClick={() => setDialog({ kind: "message", row: r })}>Message</button>
                       </div>

@@ -15,6 +15,7 @@ import { WeekGrid } from "./week-grid";
 import { AsapSection, LabBadge, LabSection, VisitTreatment, type VisitLabCase, type VisitProc } from "./visit-extras";
 import { FillOpeningDialog } from "@/components/fill-opening";
 import { reassignAppointment } from "@/app/schedule-actions";
+import { FindTimeDialog, type FindPick } from "./find-time-dialog";
 
 type Op = { id: number; name: string };
 export type Prov = { id: number; abbr: string; name: string; kind: string; color: string };
@@ -43,6 +44,9 @@ export function ScheduleBoard(props: {
   asapCount: number;
   labCases: Record<number, VisitLabCase[]>;
   initialSelectedId: number | null;
+  initialSlot: { date: string; operatoryId: number; startMin: number; providerId: number; durationMin: number | null } | null;
+  openFind: boolean;
+  findPreset: { durationMin: number | null; providerId: number | null };
   canChart: boolean;
   practice: { name: string; phone: string };
   devOutbox: boolean;
@@ -58,7 +62,8 @@ export function ScheduleBoard(props: {
     for (const p of props.procedures) if (p.appointmentId) m.set(p.appointmentId, [...(m.get(p.appointmentId) ?? []), p]);
     return m;
   }, [props.procedures]);
-  const [booking, setBooking] = useState<{ date: string; operatoryId: number; startMin: number; providerId?: number } | null>(null);
+  const [booking, setBooking] = useState<{ date: string; operatoryId: number; startMin: number; providerId?: number; durationMin?: number | null } | null>(props.initialSlot && props.canEdit ? props.initialSlot : null);
+  const [finding, setFinding] = useState(props.openFind && props.canEdit);
   const [error, setError] = useState<string | null>(null);
   const [dragId, setDragId] = useState<number | null>(null);
 
@@ -181,6 +186,7 @@ export function ScheduleBoard(props: {
             </optgroup>
           </select>
         )}
+        {canEdit && <button className="btn btn-sm" onClick={() => setFinding(true)}>Find a time</button>}
         <Link href="/schedule/hours" className="text-[12px] text-muted hover:text-ink hover:underline">Hours &amp; time off</Link>
         <Link href="/recall/asap" className="text-[12px] text-muted hover:text-ink hover:underline">ASAP list{props.asapCount ? ` (${props.asapCount})` : ""}</Link>
         <div className="ml-auto flex flex-wrap items-center gap-1.5">
@@ -465,6 +471,7 @@ export function ScheduleBoard(props: {
           avail={avail}
           defaultProviderId={booking.providerId}
           startMin={booking.startMin}
+          durationMin={booking.durationMin ?? undefined}
           slotMin={slotMin}
           opensMin={opensMin}
           closesMin={closesMin}
@@ -477,6 +484,29 @@ export function ScheduleBoard(props: {
           onFill={() => {
             setFill({ date: booking.date, operatoryId: booking.operatoryId, startMin: booking.startMin });
             setBooking(null);
+          }}
+        />
+      )}
+      {finding && (
+        <FindTimeDialog
+          providers={providers}
+          operatories={operatories}
+          today={today}
+          preset={{
+            patient: bookFor ? { id: bookFor.patient.id, name: `${bookFor.patient.firstName} ${bookFor.patient.lastName}` } : null,
+            durationMin: props.findPreset.durationMin ?? bookFor?.minutes ?? null,
+            providerId: props.findPreset.providerId,
+            treatment: !!bookFor?.treatment,
+            who: bookFor?.recallTypeId ? "hygienist" : undefined,
+            fromDate: date > today ? date : today,
+          }}
+          onClose={() => setFinding(false)}
+          onPick={(p: FindPick) => {
+            setFinding(false);
+            const o = p.opening;
+            const pid = p.patientId ?? bookFor?.patient.id ?? null;
+            const qs = pid ? `&book=${pid}${bookFor?.recallTypeId && pid === bookFor.patient.id ? `&recall=${bookFor.recallTypeId}` : ""}${p.treatment ? "&tx=1" : ""}` : "";
+            router.push(`/schedule?date=${o.date}&slot=${o.operatoryId}:${o.startMin}:${o.providerId}&len=${p.durationMin}${qs}`);
           }}
         />
       )}

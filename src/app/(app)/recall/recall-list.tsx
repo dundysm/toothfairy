@@ -218,6 +218,7 @@ export function RecallList(props: {
                     {canEdit && (
                       <div className="flex justify-end gap-1">
                         {!r.bookedId && <Link className="btn btn-sm" href={`/schedule?date=${bookDate}&book=${r.patientId}&recall=${r.recallTypeId}`}>Book</Link>}
+                        {!r.bookedId && <Link className="btn btn-sm" href={`/schedule?date=${bookDate}&find=1&book=${r.patientId}&recall=${r.recallTypeId}`}>Find time</Link>}
                         <button className="btn btn-sm" onClick={() => setDialog({ kind: "log", row: r })}>Log call</button>
                         <button className="btn btn-sm" onClick={() => setDialog({ kind: "message", row: r })}>Message</button>
                       </div>

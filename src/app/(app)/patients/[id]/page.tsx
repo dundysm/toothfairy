@@ -147,6 +147,7 @@ async function PatientView({ params, searchParams }: Pick<Props, "params" | "sea
           </dl>
           <div className="ml-auto flex gap-2">
             {ctx.can("schedule.edit") && <Link className="btn btn-sm" href={`/schedule?book=${patient.id}${nextRecall && !nextRecall.bookedId ? `&recall=${nextRecall.recallTypeId}` : ""}`}>Book</Link>}
+            {ctx.can("schedule.edit") && <Link className="btn btn-sm" href={`/schedule?find=1&book=${patient.id}`}>Find a time</Link>}
             {canEditPatients && <Link className="btn btn-sm" href={`/patients/new?guarantor=${guarantorId}`}>+ Family member</Link>}
           </div>
         </div>
