@@ -62,7 +62,7 @@ Status key: ✅ built · 🟡 partial · ⬜ not started
 | Treatment plans with phases, alternate plans | ✅ |
 | Insurance estimates per line (coverage %, deductibles, annual max remaining, PPO write-off, secondary COB) | ✅ |
 | Case presentation (printable) + e-signature acceptance | ✅ |
-| Treatment plan follow-up list | ⬜ |
+| Treatment plan follow-up list — unbooked treatment with each patient's benefits left and estimated insurance / patient share, sort by insurance left, year-end "use your benefits" banner and message, batch text / email, case acceptance ✅ | ✅ |
 
 ### 1.6 Ledger & billing
 | Feature | Status |
@@ -99,7 +99,7 @@ Status key: ✅ built · 🟡 partial · ⬜ not started
 |---|---|
 | Production & collections by provider/date/location | 🟡 |
 | Day sheet, A/R aging, insurance aging | ✅ |
-| Scheduled vs. actual production against goal ✅ · hygiene reappointment rate, case acceptance ⬜ | 🟡 |
+| Scheduled vs. actual production against goal ✅ · case acceptance ✅ · hygiene reappointment rate ⬜ | 🟡 |
 | Custom report builder / CSV export | ⬜ |
 
 ### 1.10 Platform & trust

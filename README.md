@@ -76,13 +76,22 @@ Colours are the `--brand-*` and `--nav-*` tokens in `src/app/globals.css`.
   & time off. Reports adds scheduled vs. actual production per provider, with
   actual measured against the goal to date and production lost to broken
   visits. Visible to roles that can see the ledger.
-- **Follow-up lists** (Recall & lists) — **Unscheduled treatment**: patients
+- **Follow-up lists** (Recall & lists) — **Treatment follow-up**: patients
   with planned procedures not on a live future visit, biggest first, with
   filters (plan accepted/proposed, provider, amount, age), next visit, last
   follow-up, log call / message, and Book (opens the schedule with the next
   phase pre-picked; length and reason come from the procedures). Procedures
   are attached to the visit they'll be done at; a cancelled, broken or missed
   visit puts them back on the list. "Mark done" on the visit completes them.
+  Each patient shows their insurance picture: estimated insurance and patient
+  share of the unbooked treatment (same engine as treatment plans, including
+  the PPO discount), benefits left this year and deductible to go. Sort by
+  insurance left; filter to patients whose insurance would still pay. In the
+  last 60 days of the year a banner totals the benefits that would go unused
+  and selects those patients; tick patients and send a follow-up or the "use
+  your benefits before they renew" message by text or email (each by what
+  they've agreed to). Case acceptance for the last 90 days is shown here, and
+  for any range on Reports.
   **ASAP list**: visits whose patient would come sooner, with the days and
   times they can do. Cancelling or breaking a visit, or clicking a free slot,
   shows who on the list fits (their provider first, longest wait next); text

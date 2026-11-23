@@ -2,7 +2,7 @@ import Link from "next/link";
 
 const TABS = [
   { key: "list", label: "Recall list", href: "/recall" },
-  { key: "unscheduled", label: "Unscheduled treatment", href: "/recall/unscheduled" },
+  { key: "unscheduled", label: "Treatment follow-up", href: "/recall/unscheduled" },
   { key: "asap", label: "ASAP list", href: "/recall/asap" },
   { key: "reminders", label: "Reminders & messages", href: "/recall/reminders" },
   { key: "types", label: "Recall types", href: "/recall/types" },

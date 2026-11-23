@@ -5,7 +5,7 @@ import { drizzle } from "drizzle-orm/pglite";
 import { migrate } from "drizzle-orm/pglite/migrator";
 import { describe, expect, it } from "vitest";
 import * as schema from "./schema";
-import { asapFitsFor, asapList, attachToAppointment, earlierTimesFor, plannedFor, unscheduledTreatment, type UnscheduledFilters } from "./followup";
+import { asapFitsFor, asapList, attachToAppointment, earlierTimesFor, plannedFor, plansPresented, unscheduledTreatment, type UnscheduledFilters } from "./followup";
 
 const s = schema;
 const TODAY = "2026-11-23"; // Monday
@@ -111,5 +111,27 @@ describe("ASAP list", () => {
     expect(times.length).toBe(5);
     expect(times.every((t) => t.startMin >= 780 && t.providerId === dds.id && t.date < "2026-12-14")).toBe(true);
     expect(times[0]).toMatchObject({ date: TODAY, startMin: 840 }); // 1-2 PM Dr. Reyes is busy
+  });
+});
+
+describe("case acceptance", () => {
+  it("totals each plan presented in the range from its planned and completed procedures", async () => {
+    const { db, P, crown, comp, ann, ben } = await setup();
+    const [a, b, old] = await db
+      .insert(s.treatmentPlans)
+      .values([
+        { practiceId: P, patientId: ann.id, status: "accepted", createdAt: new Date(TODAY + "T15:00:00Z") },
+        { practiceId: P, patientId: ben.id, status: "proposed", createdAt: new Date(TODAY + "T15:00:00Z") },
+        { practiceId: P, patientId: ben.id, status: "rejected", createdAt: new Date("2026-01-05T15:00:00Z") },
+      ])
+      .returning();
+    await db.insert(s.chartEntries).values([
+      { practiceId: P, patientId: ann.id, procedureCodeId: crown.id, status: "completed", feeCents: 120000, treatmentPlanId: a.id },
+      { practiceId: P, patientId: ann.id, procedureCodeId: comp.id, status: "planned", feeCents: 21000, treatmentPlanId: a.id },
+      { practiceId: P, patientId: ben.id, procedureCodeId: comp.id, status: "planned", feeCents: 21000, treatmentPlanId: b.id },
+      { practiceId: P, patientId: ben.id, procedureCodeId: crown.id, status: "planned", feeCents: 99999, treatmentPlanId: old.id },
+    ]);
+    const plans = await plansPresented(db, P, "2026-11-01", "2026-11-30");
+    expect(plans.map((p) => [p.status, p.totalCents]).sort()).toEqual([["accepted", 141000], ["proposed", 21000]]);
   });
 });

@@ -131,7 +131,7 @@ export type UnscheduledRow = {
   email: string | null;
   textOk: boolean;
   emailOk: boolean;
-  items: { id: number; code: string; abbr: string; tooth: string | null; surfaces: string | null; area: string | null; feeCents: number; phase: number; planStatus: string | null }[];
+  items: { id: number; procedureCodeId: number; category: string; code: string; abbr: string; tooth: string | null; surfaces: string | null; area: string | null; feeCents: number; phase: number; planStatus: string | null }[];
   totalCents: number;
   oldest: string; // date the oldest unscheduled procedure was planned
   planStatuses: string[];
@@ -153,6 +153,8 @@ export async function unscheduledTreatment(db: AnyDb, practiceId: number, today:
       email: s.patients.email,
       textOk: s.patients.textOk,
       emailOk: s.patients.emailOk,
+      procedureCodeId: s.chartEntries.procedureCodeId,
+      category: s.procedureCodes.category,
       code: s.procedureCodes.code,
       abbr: s.procedureCodes.abbr,
       tooth: s.chartEntries.tooth,
@@ -187,7 +189,7 @@ export async function unscheduledTreatment(db: AnyDb, practiceId: number, today:
       p = { patientId: r.patientId, name: `${r.firstName} ${r.lastName}`, firstName: r.preferredName || r.firstName, chartNo: r.chartNo, phone: r.phone, email: r.email, textOk: r.textOk, emailOk: r.emailOk, items: [], totalCents: 0, oldest: r.createdOn, planStatuses: [], nextVisit: null, lastContact: null };
       byPatient.set(r.patientId, p);
     }
-    p.items.push({ id: r.id, code: r.code, abbr: r.abbr, tooth: r.tooth, surfaces: r.surfaces, area: r.area, feeCents: r.feeCents, phase: r.phase, planStatus: r.planStatus });
+    p.items.push({ id: r.id, procedureCodeId: r.procedureCodeId, category: r.category, code: r.code, abbr: r.abbr, tooth: r.tooth, surfaces: r.surfaces, area: r.area, feeCents: r.feeCents, phase: r.phase, planStatus: r.planStatus });
     p.totalCents += r.feeCents;
     if (r.createdOn < p.oldest) p.oldest = r.createdOn;
     const st = r.planStatus ?? "not on a plan";
@@ -366,4 +368,18 @@ export async function asapCount(db: AnyDb, practiceId: number, today: string) {
     .from(s.appointments)
     .where(and(eq(s.appointments.practiceId, practiceId), eq(s.appointments.asap, true), gte(s.appointments.date, today), inArray(s.appointments.status, ["scheduled", "confirmed"])));
   return r?.n ?? 0;
+}
+
+/** Treatment plans created in a date range (practice time) with their totals, for case acceptance. */
+export async function plansPresented(db: AnyDb, practiceId: number, from: string, to: string) {
+  const [practice] = await db.select({ tz: s.practices.timezone }).from(s.practices).where(eq(s.practices.id, practiceId));
+  const made = sql<string>`(${s.treatmentPlans.createdAt} at time zone ${practice?.tz ?? "America/New_York"})::date`;
+  return db
+    .select({
+      id: s.treatmentPlans.id,
+      status: s.treatmentPlans.status,
+      totalCents: sql<number>`coalesce((select sum(ce.fee_cents) from ${s.chartEntries} ce where ce.treatment_plan_id = "treatment_plans"."id" and ce.status in ('planned','completed')), 0)::int`,
+    })
+    .from(s.treatmentPlans)
+    .where(and(eq(s.treatmentPlans.practiceId, practiceId), sql`${made} between ${from} and ${to}`));
 }

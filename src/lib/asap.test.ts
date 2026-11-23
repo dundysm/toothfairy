@@ -80,7 +80,7 @@ describe("booking planned treatment", () => {
 describe("follow-up texts", () => {
   it("fit in one text with typical details", async () => {
     const { FOLLOWUP_TEMPLATES, renderTemplate, smsSegments, unknownTokens } = await import("./recall");
-    const vars = { first_name: "Maria", practice: "Demo Family Dental", practice_phone: "(555) 010-2000", date: "Mon, Nov 23", time: "1:00 PM", provider: "Dr. Elena Reyes" };
+    const vars = { first_name: "Maria", practice: "Demo Family Dental", practice_phone: "(555) 010-2000", date: "Mon, Nov 23", time: "1:00 PM", provider: "Dr. Elena Reyes", benefits: "$1,250.00", renews: "January 1" };
     for (const t of [...FOLLOWUP_TEMPLATES.treatment, ...FOLLOWUP_TEMPLATES.asap]) {
       expect(unknownTokens(t.smsBody + t.emailBody + t.emailSubject)).toEqual([]);
       expect(smsSegments(renderTemplate(t.smsBody, vars)).segments).toBe(1);

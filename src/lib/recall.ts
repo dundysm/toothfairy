@@ -140,6 +140,8 @@ export const TEMPLATE_TOKENS = [
   ["due_date", "Recall due date"],
   ["practice", "Practice name"],
   ["practice_phone", "Practice phone"],
+  ["benefits", "Insurance that could still go toward planned treatment this year"],
+  ["renews", "When insurance benefits renew, e.g. January 1"],
 ] as const;
 
 export type TemplateVars = Partial<Record<(typeof TEMPLATE_TOKENS)[number][0], string>>;
@@ -196,6 +198,14 @@ export const FOLLOWUP_TEMPLATES = {
       emailSubject: "Your treatment at {practice}",
       emailBody:
         "Hi {first_name},\n\nWhen you were last in, the doctor recommended treatment that we haven't scheduled yet. Putting it off can make it bigger and more costly later.\n\nCall us at {practice_phone} and we'll find a time that works for you, and go over what your insurance covers.\n\n{practice}",
+    },
+    {
+      id: -3,
+      name: "Use your benefits before they renew",
+      smsBody: "Hi {first_name}, {practice} here. Your dental benefits renew {renews}, and about {benefits} could still go to your treatment. Call {practice_phone}.",
+      emailSubject: "Your dental benefits renew {renews}",
+      emailBody:
+        "Hi {first_name},\n\nYour dental insurance benefits renew on {renews}. Based on the plan details we have, about {benefits} of this year's benefits could still go toward the treatment the doctor recommended. Whatever isn't used by then doesn't carry over.\n\nCall us at {practice_phone} to book before the end of the year. Insurance amounts are estimates; your plan makes the final decision when the claim is processed.\n\n{practice}",
     },
   ],
   asap: [

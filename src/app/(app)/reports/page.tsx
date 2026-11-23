@@ -8,6 +8,8 @@ import { ledgerTotalsByKind, practiceAging, productionByProvider } from "@/serve
 import { NoAccess } from "@/components/no-access";
 import { scheduledVsActual } from "@/db/production";
 import { goalPercent } from "@/lib/production";
+import { plansPresented } from "@/db/followup";
+import { acceptance } from "@/lib/treatment-followup";
 
 export const metadata: Metadata = { title: "Reports" };
 
@@ -36,6 +38,7 @@ async function Reports({ searchParams }: { searchParams: PageProps<"/reports">["
   const prod = await productionByProvider(ctx, from, to);
   const ledger = await ledgerTotalsByKind(ctx, from, to);
   const aging = await practiceAging(ctx);
+  const cases = acceptance(await plansPresented(ctx.db, ctx.practiceId, from, to));
   const sva = await scheduledVsActual(ctx.db, ctx.practiceId, from, to, ctx.today);
   const svaTotal = sva.reduce((a, r) => ({ scheduled: a.scheduled + r.scheduledCents, actual: a.actual + r.actualCents, lost: a.lost + r.lostCents, goal: a.goal + (r.goalCents ?? 0), goalToDate: a.goalToDate + (r.goalToDateCents ?? 0) }), { scheduled: 0, actual: 0, lost: 0, goal: 0, goalToDate: 0 });
 
@@ -152,6 +155,27 @@ async function Reports({ searchParams }: { searchParams: PageProps<"/reports">["
             </tr>
           </tbody>
         </table>
+      </div>
+
+      <div className="card overflow-hidden">
+        <div className="border-b border-line px-4 py-2.5">
+          <h2 className="text-[13px] font-semibold">Case acceptance</h2>
+          <p className="text-[11.5px] text-muted">Treatment plans created in this range, by what the patient decided. Follow up undecided plans from Recall &amp; lists → Treatment follow-up.</p>
+        </div>
+        <table className="table">
+          <thead><tr><th /><th className="text-right">Plans</th><th className="text-right">Amount</th><th className="text-right">Share of amount</th></tr></thead>
+          <tbody className="tabular-nums">
+            {([["Presented", cases.presented, cases.presentedCents], ["Accepted", cases.accepted, cases.acceptedCents], ["Declined", cases.rejected, cases.rejectedCents], ["Not decided yet", cases.open, cases.openCents]] as const).map(([label, n, cents], i) => (
+              <tr key={label} className={i === 0 ? "font-semibold" : ""}>
+                <td>{label}</td>
+                <td className="text-right">{n}</td>
+                <td className="text-right">{money(cents)}</td>
+                <td className="text-right text-muted">{i === 0 || !cases.presentedCents ? "" : `${Math.round((cents / cases.presentedCents) * 100)}%`}</td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+        {cases.presented > 0 && <p className="px-4 py-2 text-[12px] text-muted">Acceptance: {cases.ratePct}% of plans, {cases.dollarRatePct}% of dollars.</p>}
       </div>
 
       <div className="card overflow-hidden">

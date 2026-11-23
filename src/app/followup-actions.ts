@@ -5,8 +5,13 @@ import { refresh } from "next/cache";
 import { unstable_rethrow } from "next/navigation";
 import { z } from "zod";
 import { schema as s } from "@/db";
-import { asapFitsFor, attachToAppointment, earlierTimesFor, plannedFor, type PlannedItem } from "@/db/followup";
-import { isISODate, localClock } from "@/lib/dates";
+import { asapFitsFor, attachToAppointment, earlierTimesFor, plannedFor, unscheduledTreatment, type PlannedItem } from "@/db/followup";
+import { deliver } from "@/jobs/reminders";
+import { money } from "@/lib/money";
+import { FOLLOWUP_TEMPLATES, renderTemplate, resolveChannel, type TemplateVars } from "@/lib/recall";
+import { benefitYear, hasUsableBenefits, usableCents } from "@/lib/treatment-followup";
+import { withBenefits } from "@/server/followup";
+import { formatDate, isISODate, localClock } from "@/lib/dates";
 import { audit, getContext, requirePermission } from "@/lib/session";
 
 export type FollowupResult = { ok: true; id?: number } | { ok: false; error: string };
@@ -184,3 +189,50 @@ export async function setVisitTreatment(appointmentId: number, entryIds: number[
   }
 }
 
+
+// ---------------------------------------------------------------- treatment follow-up: messages to many
+
+/**
+ * Send one of the treatment follow-up messages to the patients picked on the
+ * list, each by text or email as they allow. The year-end message goes only
+ * to patients whose insurance would still pay something this year.
+ */
+export async function sendTreatmentBatch(patientIds: number[], templateId: number): Promise<{ ok: true; message: string } | { ok: false; error: string }> {
+  try {
+    const ctx = await requirePermission("schedule.edit");
+    const ids = z.array(id).min(1, "Pick at least one patient").max(300).parse(patientIds);
+    const tpl = FOLLOWUP_TEMPLATES.treatment.find((t) => t.id === templateId);
+    if (!tpl) throw new Error("Pick a message");
+    const rows = (await withBenefits(ctx, (await unscheduledTreatment(ctx.db, ctx.practiceId, ctx.today, { plan: "all", providerId: null, minCents: 0, olderThanDays: 0, hideBooked: false })).filter((r) => ids.includes(r.patientId))));
+    const needsBenefits = tpl.smsBody.includes("{benefits}");
+    const renews = formatDate(benefitYear(ctx.today).renews, { month: "long", day: "numeric", year: undefined });
+    let sent = 0;
+    const skipped: string[] = [];
+    for (const r of rows) {
+      if (needsBenefits && !hasUsableBenefits(r)) {
+        skipped.push(`${r.name} (no insurance benefits left to use)`);
+        continue;
+      }
+      const ch = resolveChannel("preferred", { phone: r.phone, email: r.email, textOk: r.textOk, emailOk: r.emailOk, contactPref: null });
+      if (!ch.channel) {
+        skipped.push(`${r.name} (${ch.reason})`);
+        continue;
+      }
+      const vars: TemplateVars = { first_name: r.firstName, patient: r.name, practice: ctx.practice.name, practice_phone: ctx.practice.phone ?? "the office", benefits: money(usableCents(r.benefits)), renews };
+      const res = await deliver(
+        ctx.db,
+        { practiceId: ctx.practiceId, patientId: r.patientId, purpose: "treatment_followup", createdBy: ctx.user.id },
+        ch.channel === "sms" ? { channel: "sms", to: ch.to, body: renderTemplate(tpl.smsBody, vars) } : { channel: "email", to: ch.to, subject: renderTemplate(tpl.emailSubject, vars), body: renderTemplate(tpl.emailBody, vars) },
+      );
+      if (res.ok) sent++;
+      else skipped.push(`${r.name} (${res.error})`);
+    }
+    const missing = ids.length - rows.length;
+    await audit(ctx, "send_batch", "treatment_followup", null, { template: tpl.name, requested: ids.length, sent, skipped: skipped.length });
+    refresh();
+    return { ok: true, message: `Sent ${sent}.${skipped.length ? ` Not sent: ${skipped.join("; ")}.` : ""}${missing > 0 ? ` ${missing} no longer have unbooked treatment.` : ""}` };
+  } catch (e) {
+    unstable_rethrow(e);
+    return { ok: false, error: e instanceof z.ZodError ? e.issues[0].message : e instanceof Error ? e.message : String(e) };
+  }
+}

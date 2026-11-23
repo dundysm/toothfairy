@@ -2,9 +2,12 @@
 
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { useState } from "react";
+import { useState, useTransition } from "react";
+import { sendTreatmentBatch } from "@/app/followup-actions";
+import { hasUsableBenefits, SORT_LABEL, usableCents, type AcceptanceStats, type FollowupSort } from "@/lib/treatment-followup";
+import type { FollowupRow } from "@/server/followup";
 import { LogContactDialog, MessageDialog, type ContactPatient } from "@/components/contact-dialogs";
-import type { UnscheduledFilters, UnscheduledRow } from "@/db/followup";
+import type { UnscheduledFilters } from "@/db/followup";
 import { reasonFor } from "@/lib/asap";
 import { daysBetween, formatDate, minToLabel } from "@/lib/dates";
 import { money } from "@/lib/money";
@@ -12,9 +15,15 @@ import { CONTACT_OUTCOMES, FOLLOWUP_TEMPLATES } from "@/lib/recall";
 
 const PLAN: Record<string, string> = { accepted: "bg-accent-soft text-accent", proposed: "bg-warn-soft text-warn", "not on a plan": "bg-bg text-muted" };
 
+type UnscheduledRow = FollowupRow;
+
 export function UnscheduledList(props: {
   rows: UnscheduledRow[];
   filters: UnscheduledFilters;
+  sort: FollowupSort;
+  insOnly: boolean;
+  benefitYear: { renews: string; days: number; yearEnd: boolean };
+  acceptance: AcceptanceStats & { ratePct: number | null; dollarRatePct: number | null };
   today: string;
   providers: { id: number; abbr: string; name: string }[];
   practice: { name: string; phone: string };
@@ -25,6 +34,21 @@ export function UnscheduledList(props: {
   const router = useRouter();
   const [dialog, setDialog] = useState<{ kind: "log" | "message"; row: UnscheduledRow } | null>(null);
   const [open, setOpen] = useState<Set<number>>(new Set());
+  const [picked, setPicked] = useState<number[]>([]);
+  const [templateId, setTemplateId] = useState(props.benefitYear.yearEnd ? -3 : -1);
+  const [notice, setNotice] = useState<{ ok: boolean; text: string } | null>(null);
+  const [sending, startSend] = useTransition();
+  const renews = formatDate(props.benefitYear.renews, { month: "long", day: "numeric", year: undefined });
+  const withBenefitsLeft = rows.filter(hasUsableBenefits);
+  const unused = withBenefitsLeft.reduce((t, r) => t + usableCents(r.benefits), 0);
+  const a = props.acceptance;
+  function sendBatch() {
+    startSend(async () => {
+      const r = await sendTreatmentBatch(picked, templateId);
+      setNotice(r.ok ? { ok: true, text: r.message } : { ok: false, text: r.error });
+      if (r.ok) setPicked([]);
+    });
+  }
 
   const setFilter = (patch: Record<string, string | null>) => {
     const cur: Record<string, string | null> = {
@@ -33,6 +57,8 @@ export function UnscheduledList(props: {
       min: filters.minCents ? String(filters.minCents / 100) : null,
       age: filters.olderThanDays ? String(filters.olderThanDays) : null,
       hide: filters.hideBooked ? "1" : null,
+      sort: props.sort === "amount" ? null : props.sort,
+      ins: props.insOnly ? "1" : null,
       ...patch,
     };
     const q = new URLSearchParams();
@@ -41,7 +67,7 @@ export function UnscheduledList(props: {
   };
   const total = rows.reduce((t, r) => t + r.totalCents, 0);
   const asPatient = (r: UnscheduledRow): ContactPatient => ({ id: r.patientId, name: r.name, firstName: r.firstName, phone: r.phone, email: r.email, textOk: r.textOk, emailOk: r.emailOk });
-  const about = { topic: "treatment" as const, label: "unscheduled treatment" };
+
 
   return (
     <div className="p-6">
@@ -80,20 +106,71 @@ export function UnscheduledList(props: {
           <input type="checkbox" checked={filters.hideBooked} onChange={(e) => setFilter({ hide: e.target.checked ? "1" : null })} />
           Hide patients with a visit booked
         </label>
+        <label className="flex items-center gap-1.5 pb-2 text-[13px]">
+          <input type="checkbox" checked={props.insOnly} onChange={(e) => setFilter({ ins: e.target.checked ? "1" : null })} />
+          Insurance would still pay
+        </label>
+        <label>
+          <span className="label">Order</span>
+          <select className="input w-56" value={props.sort} onChange={(e) => setFilter({ sort: e.target.value === "amount" ? null : e.target.value })}>
+            {Object.entries(SORT_LABEL).map(([k, v]) => <option key={k} value={k}>{v}</option>)}
+          </select>
+        </label>
         <button className="btn btn-sm mb-1 ml-auto" onClick={() => window.print()}>Print call list</button>
       </div>
 
+      {props.benefitYear.yearEnd && withBenefitsLeft.length > 0 && (
+        <div className="mt-4 flex flex-wrap items-center gap-3 rounded-md border border-accent/30 bg-accent-soft px-3 py-2 text-[13px] text-accent print:hidden">
+          <span>
+            Insurance benefits renew <strong>{renews}</strong> ({props.benefitYear.days} days). <strong>{withBenefitsLeft.length}</strong> patient{withBenefitsLeft.length === 1 ? "" : "s"} here could still use about <strong>{money(unused)}</strong> of this year&apos;s benefits toward planned treatment.
+          </span>
+          {canEdit && (
+            <button className="btn btn-sm ml-auto" onClick={() => { setPicked(withBenefitsLeft.map((r) => r.patientId)); setTemplateId(-3); }}>
+              Select them
+            </button>
+          )}
+        </div>
+      )}
+
       <p className="mt-4 text-[13px] text-muted">
         <strong className="text-ink">{rows.length}</strong> patient{rows.length === 1 ? "" : "s"} with <strong className="text-ink">{money(total)}</strong> of treatment planned but not booked. Treatment on a cancelled, broken or past visit that wasn&apos;t done shows up here again.
+        {a.presented > 0 && (
+          <span className="ml-1">
+            Case acceptance, last 90 days: <strong className="text-ink">{a.ratePct}%</strong> of {a.presented} plan{a.presented === 1 ? "" : "s"} accepted ({a.dollarRatePct}% of {money(a.presentedCents)}){a.open ? `, ${a.open} still undecided` : ""}.
+          </span>
+        )}
       </p>
+
+      {canEdit && picked.length > 0 && (
+        <div className="sticky top-0 z-10 mt-3 flex flex-wrap items-center gap-2 rounded-md border border-line bg-panel px-3 py-2 text-[13px] shadow-sm print:hidden">
+          <strong>{picked.length} selected</strong>
+          <select className="input w-72 py-1" value={templateId} onChange={(e) => setTemplateId(Number(e.target.value))} aria-label="Message">
+            {FOLLOWUP_TEMPLATES.treatment.map((t) => <option key={t.id} value={t.id}>{t.name}</option>)}
+          </select>
+          <button className="btn btn-primary btn-sm" disabled={sending} onClick={sendBatch}>{sending ? "Sending…" : "Send text or email"}</button>
+          <button className="text-xs text-muted underline" onClick={() => setPicked([])}>clear</button>
+          <span className="text-[11.5px] text-muted">Each patient gets a text if they&apos;ve agreed to texts, otherwise an email.{templateId === -3 ? " Patients with no benefits left are skipped." : ""}</span>
+        </div>
+      )}
+      {notice && (
+        <div className={`mt-3 rounded-md border px-3 py-2 text-[13px] ${notice.ok ? "border-accent/30 bg-accent-soft text-accent" : "border-danger/30 bg-danger-soft text-danger"}`}>
+          {notice.text} <button className="ml-2 underline" onClick={() => setNotice(null)}>dismiss</button>
+        </div>
+      )}
 
       <div className="card mt-3 overflow-x-auto">
         <table className="table">
           <thead>
             <tr>
+              {canEdit && (
+                <th className="w-6 print:hidden">
+                  <input type="checkbox" aria-label="Select all" checked={rows.length > 0 && picked.length === rows.length} onChange={(e) => setPicked(e.target.checked ? rows.map((r) => r.patientId) : [])} />
+                </th>
+              )}
               <th>Patient</th>
               <th>Treatment</th>
               <th className="text-right">Amount</th>
+              <th>Insurance (estimate)</th>
               <th>Planned</th>
               <th>Next visit</th>
               <th>Last follow-up</th>
@@ -105,7 +182,12 @@ export function UnscheduledList(props: {
               const expanded = open.has(r.patientId);
               const shown = expanded ? r.items : r.items.slice(0, 3);
               return (
-                <tr key={r.patientId} className="align-top">
+                <tr key={r.patientId} className={`align-top ${picked.includes(r.patientId) ? "bg-accent-soft/40" : ""}`}>
+                  {canEdit && (
+                    <td className="print:hidden">
+                      <input type="checkbox" aria-label={`Select ${r.name}`} checked={picked.includes(r.patientId)} onChange={(e) => setPicked((cur) => (e.target.checked ? [...cur, r.patientId] : cur.filter((x) => x !== r.patientId)))} />
+                    </td>
+                  )}
                   <td>
                     <Link className="font-medium hover:underline" href={`/patients/${r.patientId}?tab=plans`}>{r.name}</Link>
                     <div className="text-[11px] text-muted">#{r.chartNo}{r.phone ? ` · ${r.phone}` : ""}</div>
@@ -128,6 +210,22 @@ export function UnscheduledList(props: {
                     </div>
                   </td>
                   <td className="text-right font-medium whitespace-nowrap">{money(r.totalCents)}</td>
+                  <td className="text-[12px]">
+                    {r.benefits ? (
+                      <>
+                        <div className="whitespace-nowrap">
+                          Ins. <span className="font-medium">{money(r.benefits.insuranceCents)}</span> · patient {money(r.benefits.patientCents)}
+                          {r.benefits.writeoffCents > 0 && <span className="text-muted"> · PPO discount {money(r.benefits.writeoffCents)}</span>}
+                        </div>
+                        <div className="text-[11px] text-muted">
+                          {r.benefits.label}: {r.benefits.remainingCents == null ? "no annual max" : `${money(r.benefits.remainingCents)} left this year`}
+                          {r.benefits.deductibleLeftCents > 0 ? ` · ${money(r.benefits.deductibleLeftCents)} deductible to go` : ""}
+                        </div>
+                      </>
+                    ) : (
+                      <span className="text-muted">No insurance</span>
+                    )}
+                  </td>
                   <td className="text-[12px] whitespace-nowrap">
                     {formatDate(r.oldest)}
                     <div className="text-[11px] text-muted">{daysBetween(r.oldest, today)} days ago</div>
@@ -170,16 +268,24 @@ export function UnscheduledList(props: {
             })}
             {!rows.length && (
               <tr>
-                <td colSpan={canEdit ? 7 : 6} className="py-8 text-center text-muted">No planned treatment waiting to be booked{filters.plan !== "all" || filters.minCents || filters.olderThanDays || filters.providerId ? " with these filters" : ""}.</td>
+                <td colSpan={canEdit ? 9 : 7} className="py-8 text-center text-muted">No planned treatment waiting to be booked{filters.plan !== "all" || filters.minCents || filters.olderThanDays || filters.providerId ? " with these filters" : ""}.</td>
               </tr>
             )}
           </tbody>
         </table>
       </div>
 
-      {dialog?.kind === "log" && <LogContactDialog patient={asPatient(dialog.row)} recall={null} about={about} onClose={() => setDialog(null)} />}
+      {dialog?.kind === "log" && <LogContactDialog patient={asPatient(dialog.row)} recall={null} about={{ topic: "treatment", label: "unscheduled treatment" }} onClose={() => setDialog(null)} />}
       {dialog?.kind === "message" && (
-        <MessageDialog patient={asPatient(dialog.row)} recall={null} about={about} templates={FOLLOWUP_TEMPLATES.treatment} practice={practice} devOutbox={props.devOutbox} onClose={() => setDialog(null)} />
+        <MessageDialog
+          patient={asPatient(dialog.row)}
+          recall={null}
+          about={{ topic: "treatment", label: "unscheduled treatment", vars: { benefits: money(usableCents(dialog.row.benefits)), renews } }}
+          templates={hasUsableBenefits(dialog.row) ? FOLLOWUP_TEMPLATES.treatment : FOLLOWUP_TEMPLATES.treatment.filter((t) => t.id !== -3)}
+          practice={practice}
+          devOutbox={props.devOutbox}
+          onClose={() => setDialog(null)}
+        />
       )}
     </div>
   );
