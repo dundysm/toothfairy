@@ -6,6 +6,7 @@ import { dayOfWeek } from "@/lib/availability";
 import { providerAvailability } from "@/db/provider-hours";
 import { asapCount, proceduresOn } from "@/db/followup";
 import { casesForAppointments } from "@/db/lab";
+import { recallValues } from "@/db/production";
 import { isDevOutbox } from "@/jobs/transport";
 import { getAppointmentsForRange, getLocation, getPatient, listOperatories, listProviders } from "@/server/queries";
 import { listRecallTypes, reminderHistory } from "@/server/recall";
@@ -70,7 +71,9 @@ async function ScheduleData({ searchParams }: { searchParams: PageProps<"/schedu
       today={ctx.today}
       location={{ name: loc.name, opensMin: loc.opensMin, closesMin: loc.closesMin, slotMin: loc.slotMin }}
       operatories={ops.map((o) => ({ id: o.id, name: o.name }))}
-      providers={providers.map((p) => ({ id: p.id, abbr: p.abbr, name: `${p.firstName} ${p.lastName}`, kind: p.kind, color: p.color }))}
+      providers={providers.map((p) => ({ id: p.id, abbr: p.abbr, name: `${p.firstName} ${p.lastName}`, kind: p.kind, color: p.color, goalCents: p.dailyGoalCents }))}
+      recallValues={await recallValues(ctx.db, ctx.practiceId)}
+      showProduction={ctx.can("ledger.view")}
       appointments={appts}
       canEdit={ctx.can("schedule.edit")}
       recallTypes={recallTypes.map((t) => ({ id: t.id, name: t.name }))}

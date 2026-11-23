@@ -27,7 +27,7 @@ async function Types() {
   return (
     <div className="p-6">
       <TypeManager
-        types={types.map((t) => ({ id: t.id, name: t.name, intervalMonths: t.intervalMonths, codes: t.codes, minutes: t.minutes, reason: t.reason, autoAssign: t.autoAssign, remind: t.remind, replacesTypeId: t.replacesTypeId, active: t.active }))}
+        types={types.map((t) => ({ id: t.id, name: t.name, intervalMonths: t.intervalMonths, codes: t.codes, minutes: t.minutes, reason: t.reason, visitFeeCents: t.visitFeeCents, autoAssign: t.autoAssign, remind: t.remind, replacesTypeId: t.replacesTypeId, active: t.active }))}
         codes={codes.filter((c) => c.category !== "condition").map((c) => ({ code: c.code, description: c.description }))}
         canEdit={ctx.can("practice.manage")}
       />

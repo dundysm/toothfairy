@@ -33,7 +33,7 @@ async function Hours() {
   const ops = await listOperatories(ctx);
   // upcoming and recent time off: from a month ago to a year out
   const offs = await timeOffBetween(ctx.db, ctx.practiceId, addDays(ctx.today, -30), addDays(ctx.today, 365));
-  const provs = providers.map((p) => ({ id: p.id, abbr: p.abbr, name: `${p.firstName} ${p.lastName}`, kind: p.kind, color: p.color, hours: p.hours ? cleanHours(p.hours) : null, defaultOperatoryId: p.defaultOperatoryId }));
+  const provs = providers.map((p) => ({ id: p.id, abbr: p.abbr, name: `${p.firstName} ${p.lastName}`, kind: p.kind, color: p.color, hours: p.hours ? cleanHours(p.hours) : null, defaultOperatoryId: p.defaultOperatoryId, dailyGoalCents: p.dailyGoalCents }));
   return (
     <>
       <ProviderHours providers={provs} office={office} ops={ops.map((o) => ({ id: o.id, name: o.name }))} canEdit={ctx.can("practice.manage")} />

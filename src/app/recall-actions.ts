@@ -247,6 +247,7 @@ const typeInput = z.object({
   codes: z.string().transform((v) => [...new Set(v.split(/[\s,]+/).map((c) => c.trim().toUpperCase()).filter(Boolean))]),
   minutes: z.coerce.number().int().min(5).max(240),
   reason: z.string().trim().max(80).transform((v) => v || null),
+  visitFeeCents: z.number().int().min(0).max(10_000_000).nullable().optional(),
   autoAssign: z.boolean(),
   remind: z.boolean(),
   replacesTypeId: id.nullable(),
@@ -265,7 +266,7 @@ export async function saveRecallType(input: z.input<typeof typeInput>): Promise<
       await ownType(ctx, t.replacesTypeId);
       if (t.replacesTypeId === t.id) throw new Error("A recall can't replace itself");
     }
-    const values = { name: t.name, intervalMonths: t.intervalMonths, codes: t.codes, minutes: t.minutes, reason: t.reason, autoAssign: t.autoAssign, remind: t.remind, replacesTypeId: t.replacesTypeId, active: t.active };
+    const values = { name: t.name, intervalMonths: t.intervalMonths, codes: t.codes, minutes: t.minutes, reason: t.reason, visitFeeCents: t.visitFeeCents ?? null, autoAssign: t.autoAssign, remind: t.remind, replacesTypeId: t.replacesTypeId, active: t.active };
     let typeId: number;
     if (t.id) {
       await ownType(ctx, t.id);

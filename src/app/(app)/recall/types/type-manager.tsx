@@ -10,6 +10,7 @@ type RecallType = {
   codes: string[];
   minutes: number;
   reason: string | null;
+  visitFeeCents: number | null;
   autoAssign: boolean;
   remind: boolean;
   replacesTypeId: number | null;
@@ -27,7 +28,7 @@ export function TypeManager({ types, codes, canEdit }: { types: RecallType[]; co
           <p className="text-xs text-muted">Completing one of a type&apos;s procedures starts the clock; the patient is due again after the interval.</p>
         </div>
         {canEdit && (
-          <button className="btn btn-sm ml-auto" onClick={() => setEditing({ name: "", intervalMonths: 6, codes: [], minutes: 60, reason: null, autoAssign: true, remind: true, replacesTypeId: null, active: true })}>
+          <button className="btn btn-sm ml-auto" onClick={() => setEditing({ name: "", intervalMonths: 6, codes: [], minutes: 60, reason: null, visitFeeCents: null, autoAssign: true, remind: true, replacesTypeId: null, active: true })}>
             + New type
           </button>
         )}
@@ -79,6 +80,11 @@ function TypeForm({ type, types, codes, onClose }: { type: RecallType; types: Re
           <div>
             <label className="label" htmlFor="tf-min">Appointment length (min)</label>
             <input id="tf-min" type="number" min={5} step={5} className="input" value={t.minutes} onChange={(e) => set("minutes", Number(e.target.value))} />
+          </div>
+          <div>
+            <label className="label" htmlFor="tf-fee">Typical visit value</label>
+            <input id="tf-fee" className="input" inputMode="decimal" placeholder="first code's fee" value={t.visitFeeCents != null ? String(t.visitFeeCents / 100) : ""} onChange={(e) => set("visitFeeCents", e.target.value.trim() ? Math.round(Number(e.target.value.replace(/[$,]/g, "")) * 100) || 0 : null)} />
+            <p className="mt-0.5 text-[11px] text-muted">Counted as scheduled production for a visit booked for this recall with no procedures attached.</p>
           </div>
           <div className="col-span-2">
             <label className="label" htmlFor="tf-codes">Procedure codes that count</label>

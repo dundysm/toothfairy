@@ -416,6 +416,7 @@ export async function seedDemoExtras(db: AnyDb): Promise<void> {
   await seedRx(db, P, todayISO(practice.timezone));
   await seedReferrals(db, P, todayISO(practice.timezone));
   await seedDocuments(db, P, todayISO(practice.timezone));
+  await seedProductionGoals(db, P);
   // online booking on, with the standard visit types (first time only)
   if (!practice.bookingSlug) {
     await ensureBookingDefaults(db, P);
@@ -1054,6 +1055,18 @@ async function seedReferrals(db: AnyDb, P: number, today: string) {
   await mk(adults[4], { contactId: surgeon.id, reason: "Extract #30 (non-restorable) and evaluate for implant", teeth: "30", urgency: "soon", sentOn: addDays(today, -45), enclosures: ["Radiographs", "Pano / CBCT"] }, { status: "completed", visitOn: addDays(today, -35), completedOn: addDays(today, -33), report: "#30 extracted with socket graft. Implant placement planned in 4 months." });
   await mk(adults[5], { contactId: perio.id, reason: "Recession #24–25; evaluate for gum graft", teeth: "24, 25", urgency: "routine", sentOn: addDays(today, -60) }, { status: "declined", declinedReason: "Patient wants to wait; will monitor at recall." });
   await mk(kids[0] ?? adults[6], { contactId: ortho.id, reason: "Crowding and crossbite; orthodontic consult", teeth: null, urgency: "routine", sentOn: addDays(today, -5), enclosures: ["Pano / CBCT", "Photos"] });
+}
+
+// ---------------------------------------------------------------- production goals demo data
+
+/** Daily goals for the demo providers, and recall visit values that include the exam. Only where nothing is set. */
+async function seedProductionGoals(db: AnyDb, P: number) {
+  const goals: Record<string, number> = { DDS1: 500000, DDS2: 450000, HYG1: 140000, HYG2: 140000 };
+  const provs = await db.select().from(s.providers).where(eq(s.providers.practiceId, P));
+  for (const p of provs) if (p.dailyGoalCents == null && goals[p.abbr]) await db.update(s.providers).set({ dailyGoalCents: goals[p.abbr] }).where(eq(s.providers.id, p.id));
+  const values: Record<string, number> = { "Cleaning & exam": 17500, "Perio maintenance": 21500 }; // prophy or perio maintenance + periodic exam
+  const types = await db.select().from(s.recallTypes).where(eq(s.recallTypes.practiceId, P));
+  for (const t of types) if (t.visitFeeCents == null && values[t.name]) await db.update(s.recallTypes).set({ visitFeeCents: values[t.name] }).where(eq(s.recallTypes.id, t.id));
 }
 
 // ---------------------------------------------------------------- documents demo data

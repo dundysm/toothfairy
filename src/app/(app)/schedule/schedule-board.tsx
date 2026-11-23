@@ -16,9 +16,11 @@ import { AsapSection, LabBadge, LabSection, VisitTreatment, type VisitLabCase, t
 import { FillOpeningDialog } from "@/components/fill-opening";
 import { reassignAppointment } from "@/app/schedule-actions";
 import { FindTimeDialog, type FindPick } from "./find-time-dialog";
+import { appointmentValues, goalPercent, shortMoney, summarize } from "@/lib/production";
+import { money } from "@/lib/money";
 
 type Op = { id: number; name: string };
-export type Prov = { id: number; abbr: string; name: string; kind: string; color: string };
+export type Prov = { id: number; abbr: string; name: string; kind: string; color: string; goalCents?: number | null };
 
 const ROW_PX = 16; // height of one slot
 
@@ -46,6 +48,8 @@ export function ScheduleBoard(props: {
   initialSelectedId: number | null;
   initialSlot: { date: string; operatoryId: number; startMin: number; providerId: number; durationMin: number | null } | null;
   openFind: boolean;
+  recallValues: Record<number, number>;
+  showProduction: boolean;
   findPreset: { durationMin: number | null; providerId: number | null };
   canChart: boolean;
   practice: { name: string; phone: string };
@@ -80,6 +84,24 @@ export function ScheduleBoard(props: {
     for (const a of appointments) m.set(a.operatoryId, [...(m.get(a.operatoryId) ?? []), a]);
     return m;
   }, [appointments]);
+
+  // scheduled production: each visit's attached procedures, or its recall type's typical value
+  const values = useMemo(() => appointmentValues(appointments, props.procedures, props.recallValues), [appointments, props.procedures, props.recallValues]);
+  const production = useMemo(() => {
+    const out: Record<string, { cents: number; goal: number | null; sum: ReturnType<typeof summarize> }> = {};
+    const focusProv = /^prov:(\d+)$/.exec(props.filter ?? "");
+    for (const d of new Set([...appointments.map((a) => a.date), date])) {
+      const sum = summarize(appointments.filter((a) => a.date === d), values);
+      const working = providers.filter((p) => p.goalCents && avail[p.id] && workingOn(avail[p.id], d).intervals.length);
+      if (focusProv) {
+        const pid = Number(focusProv[1]);
+        const p = providers.find((x) => x.id === pid);
+        out[d] = { cents: sum.byProvider[pid] ?? 0, goal: p?.goalCents && working.some((w) => w.id === pid) ? p.goalCents : null, sum };
+      } else out[d] = { cents: sum.totalCents, goal: working.length ? working.reduce((t, p) => t + (p.goalCents ?? 0), 0) : null, sum };
+    }
+    return out;
+  }, [appointments, values, providers, avail, date, props.filter]);
+  const dayProd = production[date];
 
   const counts = useMemo(() => {
     const c: Record<string, number> = {};
@@ -193,6 +215,23 @@ export function ScheduleBoard(props: {
           {toReview > 0 && (
             <Link href="/schedule/online" className="chip bg-warn-soft text-warn hover:underline">{toReview} online booking{toReview === 1 ? "" : "s"} to review</Link>
           )}
+          {props.showProduction && view === "day" && dayProd && (
+            <span
+              className="chip bg-bg text-ink"
+              title={
+                [
+                  dayProd.sum.estimatedCents ? `${money(dayProd.sum.estimatedCents)} of it estimated from recall types (nothing attached yet)` : "",
+                  dayProd.sum.emptyVisits ? `${dayProd.sum.emptyVisits} visit${dayProd.sum.emptyVisits === 1 ? "" : "s"} with no procedures attached count $0` : "",
+                  dayProd.sum.lostVisits ? `${money(dayProd.sum.lostCents)} lost to ${dayProd.sum.lostVisits} broken visit${dayProd.sum.lostVisits === 1 ? "" : "s"}` : "",
+                ]
+                  .filter(Boolean)
+                  .join("\n") || "Fees of the procedures attached to this day's visits"
+              }
+            >
+              Scheduled {money(dayProd.cents)}
+              {dayProd.goal ? <span className={(goalPercent(dayProd.cents, dayProd.goal) ?? 0) >= 100 ? "text-accent" : "text-muted"}> · {goalPercent(dayProd.cents, dayProd.goal)}% of {shortMoney(dayProd.goal)} goal</span> : null}
+            </span>
+          )}
           {Object.entries(APPT_STATUS)
             .filter(([k]) => counts[k])
             .map(([k, v]) => (
@@ -220,6 +259,12 @@ export function ScheduleBoard(props: {
                     {w?.off && <span className="text-warn"> · {w.off.reason ?? "part off"} {minToLabel(w.off.startMin ?? 0)}–{minToLabel(w.off.endMin ?? 0)}</span>}
                   </span>
                 )}
+                {props.showProduction && (dayProd?.sum.byProvider[p.id] || (ivs.length && p.goalCents)) ? (
+                  <span className="text-muted" title={p.goalCents ? `Scheduled ${money(dayProd?.sum.byProvider[p.id] ?? 0)} of a ${money(p.goalCents)} daily goal` : "Scheduled production"}>
+                    · <span className="font-medium text-ink">{shortMoney(dayProd?.sum.byProvider[p.id] ?? 0)}</span>
+                    {ivs.length && p.goalCents ? ` / ${shortMoney(p.goalCents)}` : ""}
+                  </span>
+                ) : null}
               </span>
             );
           })}
@@ -262,6 +307,7 @@ export function ScheduleBoard(props: {
               canEdit={canEdit}
               conflict={conflict}
               labCases={props.labCases}
+              production={props.showProduction ? production : null}
               onSelect={setSelectedId}
               onDragStart={setDragId}
               onDrop={(d, m) => {
@@ -431,6 +477,12 @@ export function ScheduleBoard(props: {
                 ))}
               </div>
             </div>
+            {props.showProduction && values.get(selected.id) && (
+              <div className="mt-3 text-[12px] text-muted">
+                Scheduled value: <span className="font-medium text-ink">{money(values.get(selected.id)!.cents)}</span>
+                {values.get(selected.id)!.estimated ? " (estimated from the recall type; attach procedures for the exact amount)" : values.get(selected.id)!.cents === 0 ? " (nothing attached)" : ""}
+              </div>
+            )}
             <VisitTreatment key={`tx-${selected.id}`} appt={selected} procs={procsByAppt.get(selected.id) ?? []} canEdit={canEdit} canChart={props.canChart} today={today} onError={setError} />
             <LabSection cases={props.labCases[selected.id]} patientId={selected.patientId} canEdit={canEdit} />
             <AsapSection key={`asap-${selected.id}`} appt={selected} canEdit={canEdit} onError={setError} onFindEarlier={() => router.push(`/recall/asap?earlier=${selected.id}`)} />

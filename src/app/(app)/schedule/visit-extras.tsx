@@ -10,7 +10,7 @@ import { DAY_NAMES } from "@/lib/availability";
 import { formatDate, minToLabel } from "@/lib/dates";
 import { money } from "@/lib/money";
 
-export type VisitProc = { id: number; appointmentId: number | null; status: string; code: string; abbr: string; tooth: string | null; surfaces: string | null; area: string | null; feeCents: number };
+export type VisitProc = { id: number; appointmentId: number | null; providerId: number | null; status: string; code: string; abbr: string; tooth: string | null; surfaces: string | null; area: string | null; feeCents: number };
 
 const TIMES: number[] = [];
 for (let m = 7 * 60; m <= 20 * 60; m += 30) TIMES.push(m);

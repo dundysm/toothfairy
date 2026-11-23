@@ -207,6 +207,7 @@ export function getAppointmentsForRange(ctx: Ctx, from: string, to: string) {
       asap: s.appointments.asap,
       asapPrefs: s.appointments.asapPrefs,
       asapNote: s.appointments.asapNote,
+      recallTypeId: s.appointments.recallTypeId,
       patientId: s.patients.id,
       patientName: sql<string>`${s.patients.firstName} || ' ' || ${s.patients.lastName}`,
       chartNo: s.patients.chartNo,

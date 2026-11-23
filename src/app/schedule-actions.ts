@@ -24,7 +24,7 @@ function fail(e: unknown): ScheduleResult {
 
 const interval = z.object({ start: z.number().int().min(0).max(1440), end: z.number().int().min(0).max(1440) });
 
-export async function saveProviderHours(providerId: number, hours: Record<string, { start: number; end: number }[]> | null, defaultOperatoryId: number | null): Promise<ScheduleResult> {
+export async function saveProviderHours(providerId: number, hours: Record<string, { start: number; end: number }[]> | null, defaultOperatoryId: number | null, dailyGoalCents: number | null = null): Promise<ScheduleResult> {
   try {
     const ctx = await requirePermission("practice.manage");
     const pid = z.number().int().positive().parse(providerId);
@@ -40,8 +40,9 @@ export async function saveProviderHours(providerId: number, hours: Record<string
       const [op] = await ctx.db.select({ id: s.operatories.id }).from(s.operatories).where(and(eq(s.operatories.practiceId, ctx.practiceId), eq(s.operatories.id, defaultOperatoryId)));
       if (!op) throw new Error("Chair not found");
     }
-    await ctx.db.update(s.providers).set({ hours: clean, defaultOperatoryId }).where(eq(s.providers.id, pid));
-    await audit(ctx, "update", "provider_hours", pid, { hours: clean, defaultOperatoryId });
+    const goal = z.number().int().min(0).max(100_000_000).nullable().parse(dailyGoalCents);
+    await ctx.db.update(s.providers).set({ hours: clean, defaultOperatoryId, dailyGoalCents: goal || null }).where(eq(s.providers.id, pid));
+    await audit(ctx, "update", "provider_hours", pid, { hours: clean, defaultOperatoryId, dailyGoalCents: goal });
     refresh();
     return { ok: true };
   } catch (e) {

@@ -102,6 +102,7 @@ export const providers = pgTable("providers", {
   // weekly working hours, same shape as locations.hours; null = the office's hours
   hours: jsonb("hours").$type<Record<string, { start: number; end: number }[]>>(),
   defaultOperatoryId: integer("default_operatory_id").references((): AnyPgColumn => operatories.id), // the chair they usually work in
+  dailyGoalCents: integer("daily_goal_cents"), // production goal for a working day
 });
 
 // ---------------------------------------------------------------- codes & fees
@@ -663,6 +664,8 @@ export const recallTypes = pgTable("recall_types", {
   codes: jsonb("codes").$type<string[]>().notNull().default([]),
   minutes: integer("minutes").notNull().default(60), // default appointment length
   reason: text("reason"), // default appointment reason when booked from the recall list
+  // typical fee for the visit, counted as scheduled production when nothing is attached to it; null = the first code's fee
+  visitFeeCents: integer("visit_fee_cents"),
   autoAssign: boolean("auto_assign").notNull().default(true), // completing a code assigns the type
   remind: boolean("remind").notNull().default(true), // send recall reminders for it (x-ray types usually ride along with the cleaning)
   replacesTypeId: integer("replaces_type_id").references((): AnyPgColumn => recallTypes.id), // e.g. perio maintenance ends prophy recall

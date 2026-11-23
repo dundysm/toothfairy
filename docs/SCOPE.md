@@ -44,7 +44,7 @@ Status key: ✅ built · 🟡 partial · ⬜ not started
 | ASAP list (preferences, fill openings from cancellations, earlier-time finder, text offers) ✅ · unscheduled treatment list (procedures attached to visits, book next phase, follow-up log) ✅ | ✅ |
 | Recall (continuing care) — types, due dates from history, recall list, contact log, book from list | ✅ |
 | Lab cases — lab directory with turnaround (per-code overrides), cases tied to planned procedures, sent / due / received / seated, remakes, printable lab slip, LAB badge + warnings on the schedule, lab bills by lab ✅ · lab portals / digital scan upload ⬜ | ✅ |
-| Production scheduled per day/provider | ⬜ |
+| Scheduled production per day / provider (attached procedures credited to their provider; recall visits at a typical value, marked estimated), daily goals, week totals ✅ | ✅ |
 
 ### 1.4 Clinical chart
 | Feature | Status |
@@ -99,7 +99,7 @@ Status key: ✅ built · 🟡 partial · ⬜ not started
 |---|---|
 | Production & collections by provider/date/location | 🟡 |
 | Day sheet, A/R aging, insurance aging | ✅ |
-| Scheduled vs. actual production, hygiene reappointment rate, case acceptance | ⬜ |
+| Scheduled vs. actual production against goal ✅ · hygiene reappointment rate, case acceptance ⬜ | 🟡 |
 | Custom report builder / CSV export | ⬜ |
 
 ### 1.10 Platform & trust

@@ -113,7 +113,7 @@ export async function attachToAppointment(db: AnyDb, practiceId: number, appoint
 export async function proceduresOn(db: AnyDb, practiceId: number, appointmentIds: number[]) {
   if (!appointmentIds.length) return [];
   return db
-    .select({ id: s.chartEntries.id, appointmentId: s.chartEntries.appointmentId, status: s.chartEntries.status, code: s.procedureCodes.code, abbr: s.procedureCodes.abbr, tooth: s.chartEntries.tooth, surfaces: s.chartEntries.surfaces, area: s.chartEntries.area, feeCents: s.chartEntries.feeCents })
+    .select({ id: s.chartEntries.id, appointmentId: s.chartEntries.appointmentId, providerId: s.chartEntries.providerId, status: s.chartEntries.status, code: s.procedureCodes.code, abbr: s.procedureCodes.abbr, tooth: s.chartEntries.tooth, surfaces: s.chartEntries.surfaces, area: s.chartEntries.area, feeCents: s.chartEntries.feeCents })
     .from(s.chartEntries)
     .innerJoin(s.procedureCodes, eq(s.procedureCodes.id, s.chartEntries.procedureCodeId))
     .where(and(eq(s.chartEntries.practiceId, practiceId), inArray(s.chartEntries.appointmentId, appointmentIds), inArray(s.chartEntries.status, ["planned", "completed"])))

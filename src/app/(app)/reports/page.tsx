@@ -6,6 +6,8 @@ import { addDays, formatDate, isISODate } from "@/lib/dates";
 import { money } from "@/lib/money";
 import { ledgerTotalsByKind, practiceAging, productionByProvider } from "@/server/queries";
 import { NoAccess } from "@/components/no-access";
+import { scheduledVsActual } from "@/db/production";
+import { goalPercent } from "@/lib/production";
 
 export const metadata: Metadata = { title: "Reports" };
 
@@ -34,6 +36,8 @@ async function Reports({ searchParams }: { searchParams: PageProps<"/reports">["
   const prod = await productionByProvider(ctx, from, to);
   const ledger = await ledgerTotalsByKind(ctx, from, to);
   const aging = await practiceAging(ctx);
+  const sva = await scheduledVsActual(ctx.db, ctx.practiceId, from, to, ctx.today);
+  const svaTotal = sva.reduce((a, r) => ({ scheduled: a.scheduled + r.scheduledCents, actual: a.actual + r.actualCents, lost: a.lost + r.lostCents, goal: a.goal + (r.goalCents ?? 0), goalToDate: a.goalToDate + (r.goalToDateCents ?? 0) }), { scheduled: 0, actual: 0, lost: 0, goal: 0, goalToDate: 0 });
 
   const production = prod.reduce((a, r) => a + r.productionCents, 0);
   const sum = (pred: (r: (typeof ledger)[number]) => boolean) => ledger.filter(pred).reduce((a, r) => a + r.totalCents, 0);
@@ -97,6 +101,57 @@ async function Reports({ searchParams }: { searchParams: PageProps<"/reports">["
             </tbody>
           </table>
         </div>
+      </div>
+
+      <div className="card overflow-hidden">
+        <div className="border-b border-line px-4 py-2.5">
+          <h2 className="text-[13px] font-semibold">Scheduled vs. actual production</h2>
+          <p className="text-[11.5px] text-muted">
+            Scheduled: fees of the procedures on visits in this range (recall visits with nothing attached at their recall type&apos;s typical value; cancelled visits left out).
+            Actual: procedures completed in this range. Goal: each provider&apos;s daily goal times the days they work; actual is measured against the goal for days up to today. Set goals under Schedule → Hours &amp; time off.
+          </p>
+        </div>
+        <table className="table">
+          <thead>
+            <tr>
+              <th>Provider</th>
+              <th className="text-right">Days</th>
+              <th className="text-right">Goal</th>
+              <th className="text-right">Scheduled</th>
+              <th className="text-right">Actual</th>
+              <th className="text-right">Actual vs. goal to date</th>
+              <th className="text-right">Lost to broken visits</th>
+            </tr>
+          </thead>
+          <tbody>
+            {sva.map((r) => {
+              const pct = goalPercent(r.actualCents, r.goalToDateCents);
+              return (
+                <tr key={r.providerId} className="tabular-nums">
+                  <td>{r.name} <span className="text-xs text-muted">{r.abbr}</span></td>
+                  <td className="text-right">{r.days}</td>
+                  <td className="text-right">{r.goalCents != null ? money(r.goalCents) : <span className="text-muted">—</span>}</td>
+                  <td className="text-right">
+                    {money(r.scheduledCents)}
+                    {r.estimatedCents > 0 && <div className="text-[11px] text-muted">{money(r.estimatedCents)} estimated</div>}
+                  </td>
+                  <td className="text-right">{money(r.actualCents)}</td>
+                  <td className={`text-right ${pct == null ? "text-muted" : pct >= 100 ? "text-accent" : pct < 80 ? "text-warn" : ""}`}>{pct == null ? "—" : `${pct}%`}</td>
+                  <td className={`text-right ${r.lostCents ? "text-danger" : "text-muted"}`}>{money(r.lostCents)}</td>
+                </tr>
+              );
+            })}
+            <tr className="font-semibold tabular-nums">
+              <td>Total</td>
+              <td />
+              <td className="text-right">{svaTotal.goal ? money(svaTotal.goal) : "—"}</td>
+              <td className="text-right">{money(svaTotal.scheduled)}</td>
+              <td className="text-right">{money(svaTotal.actual)}</td>
+              <td className="text-right">{svaTotal.goalToDate ? `${goalPercent(svaTotal.actual, svaTotal.goalToDate)}%` : "—"}</td>
+              <td className="text-right">{money(svaTotal.lost)}</td>
+            </tr>
+          </tbody>
+        </table>
       </div>
 
       <div className="card overflow-hidden">

@@ -8,6 +8,7 @@ import { formatDate, minToLabel } from "@/lib/dates";
 import { APPT_STATUS } from "@/lib/status";
 import type { Prov } from "./schedule-board";
 import { LabBadge, type VisitLabCase } from "./visit-extras";
+import { goalPercent, shortMoney } from "@/lib/production";
 
 const ROW_PX = 14;
 const SHADE = { backgroundImage: "repeating-linear-gradient(135deg, transparent 0 6px, rgba(100,116,139,0.13) 6px 12px)" };
@@ -42,6 +43,7 @@ export function WeekGrid(props: {
   canEdit: boolean;
   conflict: (a: DayAppointment) => string | null;
   labCases: Record<number, VisitLabCase[]>;
+  production: Record<string, { cents: number; goal: number | null }> | null;
   onSelect: (id: number) => void;
   onDragStart: (id: number | null) => void;
   onDrop: (date: string, startMin: number) => void;
@@ -102,6 +104,12 @@ export function WeekGrid(props: {
               <Link href={`/schedule?date=${d}`} className="flex items-baseline gap-1.5 hover:underline" title="Open this day">
                 <span className={`text-xs font-semibold ${d === today ? "text-accent" : "text-ink"}`}>{new Date(d + "T12:00:00Z").toLocaleDateString("en-US", { weekday: "short", timeZone: "UTC" })} {formatDate(d, { month: "short", day: "numeric", year: undefined })}</span>
                 <span className="text-[10px] text-muted">{n ? `${n} appt${n === 1 ? "" : "s"}` : ""}</span>
+                {props.production?.[d] && (props.production[d].cents > 0 || props.production[d].goal) ? (
+                  <span className="ml-auto text-[10px] text-muted" title={props.production[d].goal ? `Scheduled ${shortMoney(props.production[d].cents)} of a ${shortMoney(props.production[d].goal!)} goal` : "Scheduled production"}>
+                    <span className="font-medium text-ink">{shortMoney(props.production[d].cents)}</span>
+                    {props.production[d].goal ? ` · ${goalPercent(props.production[d].cents, props.production[d].goal)}%` : ""}
+                  </span>
+                ) : null}
               </Link>
               <div className="mt-0.5 flex min-h-4 flex-wrap gap-1 text-[10px] leading-4">
                 {info.closed ? (

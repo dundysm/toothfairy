@@ -66,6 +66,16 @@ Colours are the `--brand-*` and `--nav-*` tokens in `src/app/globals.css`.
   each stays open. From the unscheduled list the length and dentist come from
   the next planned phase; from recall, the visit length and any hygienist.
   Book opens the booking form at that time with everything filled in.
+  **Scheduled production**: each visit is worth the fees of the procedures
+  attached to it, credited to each procedure's provider; a recall visit with
+  nothing attached counts its recall type's typical value (set on the recall
+  type; marked as estimated), and other empty visits count $0 and are flagged.
+  The day view shows the total against the goals of the providers working that
+  day, and each provider's share; the week view shows each day's total; the
+  side panel shows a visit's value. Daily goals are set under Schedule → Hours
+  & time off. Reports adds scheduled vs. actual production per provider, with
+  actual measured against the goal to date and production lost to broken
+  visits. Visible to roles that can see the ledger.
 - **Follow-up lists** (Recall & lists) — **Unscheduled treatment**: patients
   with planned procedures not on a live future visit, biggest first, with
   filters (plan accepted/proposed, provider, amount, age), next visit, last

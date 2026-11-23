@@ -2,10 +2,11 @@
 
 import { useState, useTransition } from "react";
 import { addTimeOff, removeTimeOff, saveProviderHours } from "@/app/schedule-actions";
+import { money, parseMoney } from "@/lib/money";
 import { DAY_NAMES, intervalsLabel, type Interval, type TimeOff, type WeekHours } from "@/lib/availability";
 import { formatDate, minToLabel } from "@/lib/dates";
 
-type Prov = { id: number; abbr: string; name: string; kind: string; color: string; hours: WeekHours | null; defaultOperatoryId: number | null };
+type Prov = { id: number; abbr: string; name: string; kind: string; color: string; hours: WeekHours | null; defaultOperatoryId: number | null; dailyGoalCents: number | null };
 type Op = { id: number; name: string };
 
 const ORDER = [1, 2, 3, 4, 5, 6, 0];
@@ -61,6 +62,7 @@ export function ProviderHours({ providers, office, ops, canEdit }: { providers: 
                   <div className="truncate text-xs text-muted">
                     {p.hours ? weekSummary(p.hours) : "Office hours"}
                     {p.defaultOperatoryId ? ` · usually in ${ops.find((o) => o.id === p.defaultOperatoryId)?.name ?? "?"}` : ""}
+                    {p.dailyGoalCents ? ` · goal ${money(p.dailyGoalCents)}/day` : ""}
                   </div>
                 </div>
                 {canEdit && <button className="btn btn-sm" onClick={() => setEditing(p.id)}>Edit</button>}
@@ -77,6 +79,7 @@ function HoursForm({ p, office, ops, onDone }: { p: Prov; office: WeekHours; ops
   const [own, setOwn] = useState(p.hours != null);
   const [h, setH] = useState<WeekHours>(p.hours ?? office);
   const [chair, setChair] = useState<number | null>(p.defaultOperatoryId);
+  const [goal, setGoal] = useState(p.dailyGoalCents != null ? String(p.dailyGoalCents / 100) : "");
   const [error, setError] = useState<string | null>(null);
   const [pending, start] = useTransition();
   const setDay = (d: number, list: Interval[]) => setH((x) => ({ ...x, [String(d)]: list }));
@@ -84,7 +87,9 @@ function HoursForm({ p, office, ops, onDone }: { p: Prov; office: WeekHours; ops
 
   function save() {
     start(async () => {
-      const r = await saveProviderHours(p.id, own ? h : null, chair);
+      const cents = goal.trim() ? parseMoney(goal) : null;
+      if (goal.trim() && cents == null) return setError("The daily goal should be an amount, like 4500");
+      const r = await saveProviderHours(p.id, own ? h : null, chair, cents);
       if (r.ok) onDone();
       else setError(r.error);
     });
@@ -146,6 +151,11 @@ function HoursForm({ p, office, ops, onDone }: { p: Prov; office: WeekHours; ops
           {ops.map((o) => <option key={o.id} value={o.id}>{o.name}</option>)}
         </select>
         <span className="mt-0.5 block text-[11px] text-muted">Booking in this chair picks them first; online booking puts them here when it&apos;s free.</span>
+      </label>
+      <label className="mt-3 block w-64">
+        <span className="label">Daily production goal</span>
+        <input className="input" inputMode="decimal" placeholder="$ per working day" value={goal} onChange={(e) => setGoal(e.target.value)} />
+        <span className="mt-0.5 block text-[11px] text-muted">The schedule shows booked production against it for the days they work.</span>
       </label>
       {error && <p className="mt-2 text-[13px] text-danger">{error}</p>}
       <div className="mt-3 flex gap-2">
