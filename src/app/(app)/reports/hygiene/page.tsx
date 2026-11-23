@@ -8,6 +8,7 @@ import { NoAccess } from "@/components/no-access";
 import { reappointmentReport } from "@/db/reappointment";
 import { groupStats, OUTCOME_LABEL, REAPPOINT_TARGET_PCT, reappointStats, type ReappointStats } from "@/lib/reappointment";
 import { CONTACT_OUTCOMES } from "@/lib/recall";
+import { CsvButton } from "@/components/csv-button";
 
 export const metadata: Metadata = { title: "Hygiene reappointment" };
 
@@ -124,7 +125,36 @@ async function Report({ searchParams }: { searchParams: PageProps<"/reports/hygi
           <p className="text-[11.5px] text-muted">
             {showAll ? "Every hygiene visit in the range and what happened to the next one." : "Each patient's latest hygiene visit in this range with no next hygiene visit booked now, longest waiting first."}
           </p>
-          <Link className="ml-auto text-[12px] text-muted hover:text-ink hover:underline print:hidden" href={qs({ all: showAll ? null : "1" })}>
+          <span className="ml-auto">
+            {showAll ? (
+              <CsvButton
+                name={`Hygiene visits ${from} to ${to}`}
+                today={ctx.today}
+                header={["Visit", "Patient", "Provider", "Outcome", "Days later booked", "Next hygiene visit", "Next visit status", "Lost booking"]}
+                rows={visits.map((v) => [v.date, names[v.patientId], provLabel(v.providerId), OUTCOME_LABEL[v.outcome], v.daysToBook, v.next?.date, v.next?.status, v.lostBooking])}
+              />
+            ) : (
+              <CsvButton
+                name={`Hygiene not booked ${from} to ${to}`}
+                today={ctx.today}
+                header={["Chart #", "Patient", "Phone", "Patient status", "Last hygiene visit", "Provider", "What happened", "Recall", "Recall due", "Last contact", "Last outcome"]}
+                rows={call.map((c) => [
+                  c.chartNo,
+                  c.name,
+                  c.phone,
+                  c.patientStatus,
+                  c.date,
+                  provLabel(c.providerId),
+                  c.inOffice ? "In the office now" : c.lostBooking ? `Booked, then ${c.lostBooking === "broken" ? "missed" : "cancelled"}` : "Left without booking",
+                  c.recall?.typeName,
+                  c.recall?.due,
+                  c.recall?.lastContactAt ? new Date(c.recall.lastContactAt).toISOString().slice(0, 10) : null,
+                  c.recall?.lastContactOutcome ? (CONTACT_OUTCOMES[c.recall.lastContactOutcome as keyof typeof CONTACT_OUTCOMES] ?? c.recall.lastContactOutcome) : null,
+                ])}
+              />
+            )}
+          </span>
+          <Link className="text-[12px] text-muted hover:text-ink hover:underline print:hidden" href={qs({ all: showAll ? null : "1" })}>
             {showAll ? "Show only patients to book" : visits.length === 1 ? "Show the visit" : `Show all ${visits.length} visits`}
           </Link>
         </div>

@@ -3,6 +3,8 @@ import Link from "next/link";
 import type { Metadata } from "next";
 import { NoAccess } from "@/components/no-access";
 import { PrintButton } from "@/components/print-button";
+import { CsvButton } from "@/components/csv-button";
+import { dollars } from "@/lib/report-builder";
 import { ReferralTabs } from "@/components/referral-tabs";
 import { sourcesReport } from "@/db/referrals";
 import { addDays, formatDate, isISODate } from "@/lib/dates";
@@ -46,7 +48,16 @@ async function Sources({ searchParams }: { searchParams: PageProps<"/referrals/s
           <input name="to" type="date" className="input" defaultValue={to} />
         </label>
         <button className="btn">Run</button>
-        <div className="ml-auto"><PrintButton /></div>
+        <div className="ml-auto flex items-center gap-2">
+          <CsvButton
+            className="btn"
+            name={`Referral sources ${from} to ${to}`}
+            today={ctx.today}
+            header={["Source", "New patients", "Share %", "Production"]}
+            rows={rep.buckets.map((b) => [b.source, b.patients, rep.total ? Math.round((b.patients / rep.total) * 100) : 0, dollars(b.productionCents)])}
+          />
+          <PrintButton />
+        </div>
       </form>
       <p className="text-[13px] text-muted">
         {rep.total} new patient{rep.total === 1 ? "" : "s"} added {formatDate(from)} – {formatDate(to)}. Production is everything charged to them up to {formatDate(to)}.

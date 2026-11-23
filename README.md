@@ -264,6 +264,21 @@ Colours are the `--brand-*` and `--nav-*` tokens in `src/app/globals.css`.
   Book / Find time, and warns about hygiene patients in the office now who
   aren't booked yet. On the schedule, a hygiene visit's panel says whether the
   next one is booked, with a button to book it about one recall interval out.
+- **Custom reports & CSV export** (Reports → Custom reports) — report on
+  patients, appointments, procedures, ledger transactions, payments received,
+  insurance claims or recalls: pick columns, filter (text, values, amounts,
+  dates including relative periods like "last month" or "more than 30 days
+  ago"), sort, and summarize any column (total, count, average, lowest,
+  highest) to group by the others. Twelve ready-made reports (birthdays this
+  month, not seen in 18 months, production by code, payments by method,
+  claims waiting over 30 days, overdue recall…) to run or start from. Saved
+  reports are shared with everyone who can see reports. Print, or download
+  as CSV (Excel-ready: UTF-8, dollars as numbers, formula-looking text
+  defused). Built-in reports and lists (Reports cards, hygiene
+  reappointment, recall list, treatment follow-up, prescription log,
+  referral sources) have Export CSV too. Each source needs the matching
+  permission (ledger, schedule, chart, patients) and every download is in the
+  audit log.
 - **Dentrix migration** (Import data, owner only) — upload one CSV per list
   (patients, providers, insurance, fee schedule, procedures, appointments,
   ledger history *or* aging balances, recall, clinical notes); columns are

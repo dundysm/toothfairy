@@ -8,6 +8,7 @@ import { LogContactDialog, MessageDialog, type ContactPatient } from "@/componen
 import { ageFrom, formatDate, minToLabel } from "@/lib/dates";
 import { CONTACT_OUTCOMES, daysUntil } from "@/lib/recall";
 import type { RecallListRow as RecallRow } from "@/server/recall";
+import { CsvButton } from "@/components/csv-button";
 
 type Rule = { id: number; name: string; channel: string; smsBody: string; emailSubject: string; emailBody: string; active: boolean; leadDays: number | null };
 
@@ -118,6 +119,33 @@ export function RecallList(props: {
         <div className="ml-auto flex items-center gap-2 text-[13px]">
           <span className="text-muted">{rows.length} patient{rows.length === 1 ? "" : "s"}{overdue ? <> · <span className="font-medium text-danger">{overdue} overdue</span></> : null}</span>
           <button className="btn btn-sm" onClick={() => window.print()}>Print call list</button>
+          <CsvButton
+            className="btn btn-sm"
+            name="Recall list"
+            today={today}
+            header={["Chart #", "Patient", "Birth date", "Phone", "Email", "Texts OK", "Recall", "Also due", "Due", "Days overdue", "Last done", "Booked for", "Next appointment", "Last contact", "Last outcome", "Tries in 90 days", "Note"]}
+            rows={() =>
+              rows.map((r) => [
+                r.chartNo,
+                `${r.lastName}, ${r.firstName}`,
+                r.birthDate,
+                r.phone ?? r.guarantorPhone,
+                r.email ?? r.guarantorEmail,
+                r.textOk ? "Yes" : "No",
+                r.typeName,
+                r.alsoDue.join("; "),
+                r.due,
+                Math.max(0, -daysUntil(today, r.due)),
+                r.lastDone,
+                r.bookedDate,
+                r.nextApptDate,
+                r.lastContactAt ? new Date(r.lastContactAt).toISOString().slice(0, 10) : null,
+                r.lastContactOutcome ? (CONTACT_OUTCOMES[r.lastContactOutcome as keyof typeof CONTACT_OUTCOMES] ?? r.lastContactOutcome) : null,
+                r.attempts90,
+                r.note,
+              ])
+            }
+          />
         </div>
       </div>
 

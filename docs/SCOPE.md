@@ -100,7 +100,7 @@ Status key: ✅ built · 🟡 partial · ⬜ not started
 | Production & collections by provider/date/location | 🟡 |
 | Day sheet, A/R aging, insurance aging | ✅ |
 | Scheduled vs. actual production against goal ✅ · case acceptance ✅ · hygiene reappointment rate ✅ | 🟡 |
-| Custom report builder / CSV export | ⬜ |
+| Custom report builder (patients, appointments, procedures, ledger, payments, claims, recalls; columns, filters with relative dates, totals / counts / averages grouped by the other columns, sort, saved and shared reports, 12 ready-made) ✅ · CSV download of any report and Export CSV on built-in reports and lists, audited ✅ | ✅ |
 
 ### 1.10 Platform & trust
 | Feature | Status |

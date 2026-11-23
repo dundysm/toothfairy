@@ -1270,3 +1270,22 @@ export const documents = pgTable(
   },
   (t) => [index("documents_patient").on(t.patientId), index("documents_claim").on(t.claimId), index("documents_referral").on(t.referralId)],
 );
+
+// ---------------------------------------------------------------- report builder
+
+/** A custom report someone saved: which source, columns, filters and sort (see ReportSpec in src/lib/report-builder.ts). Shared with everyone who can see reports. */
+export const savedReports = pgTable(
+  "saved_reports",
+  {
+    id: serial("id").primaryKey(),
+    practiceId: integer("practice_id").notNull().references(() => practices.id),
+    name: text("name").notNull(),
+    description: text("description"),
+    spec: jsonb("spec").$type<import("../lib/report-builder").ReportSpec>().notNull(),
+    createdBy: integer("created_by").references(() => users.id),
+    updatedBy: integer("updated_by").references(() => users.id),
+    createdAt: createdAt(),
+    updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => [index("saved_reports_practice").on(t.practiceId)],
+);

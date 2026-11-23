@@ -6,6 +6,8 @@ import { useState, useTransition } from "react";
 import { sendTreatmentBatch } from "@/app/followup-actions";
 import { hasUsableBenefits, SORT_LABEL, usableCents, type AcceptanceStats, type FollowupSort } from "@/lib/treatment-followup";
 import type { FollowupRow } from "@/server/followup";
+import { CsvButton } from "@/components/csv-button";
+import { dollars } from "@/lib/report-builder";
 import { LogContactDialog, MessageDialog, type ContactPatient } from "@/components/contact-dialogs";
 import type { UnscheduledFilters } from "@/db/followup";
 import { reasonFor } from "@/lib/asap";
@@ -117,6 +119,32 @@ export function UnscheduledList(props: {
           </select>
         </label>
         <button className="btn btn-sm mb-1 ml-auto" onClick={() => window.print()}>Print call list</button>
+        <CsvButton
+          className="btn btn-sm mb-1"
+          name="Treatment follow-up"
+          today={props.today}
+          header={["Chart #", "Patient", "Phone", "Email", "Treatment", "Amount", "Insurance estimate", "Patient estimate", "PPO discount", "Plan", "Benefits left this year", "Deductible to go", "Planned since", "Plan status", "Next visit", "Last contact"]}
+          rows={() =>
+            rows.map((r) => [
+              r.chartNo,
+              r.name,
+              r.phone,
+              r.email,
+              r.items.map((i) => `${i.code}${i.tooth ? ` #${i.tooth}` : ""}${i.surfaces ? ` ${i.surfaces}` : ""}`).join("; "),
+              dollars(r.totalCents),
+              dollars(r.benefits?.insuranceCents),
+              dollars(r.benefits ? r.benefits.patientCents : r.totalCents),
+              dollars(r.benefits?.writeoffCents),
+              r.benefits?.label,
+              r.benefits ? (r.benefits.remainingCents == null ? "no annual max" : dollars(r.benefits.remainingCents)) : null,
+              dollars(r.benefits?.deductibleLeftCents),
+              r.oldest,
+              r.planStatuses.join("; "),
+              r.nextVisit?.date,
+              r.lastContact ? r.lastContact.at.slice(0, 10) : null,
+            ])
+          }
+        />
       </div>
 
       {props.benefitYear.yearEnd && withBenefitsLeft.length > 0 && (

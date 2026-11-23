@@ -3,6 +3,7 @@ import Link from "next/link";
 import type { Metadata } from "next";
 import { NoAccess } from "@/components/no-access";
 import { PrintButton } from "@/components/print-button";
+import { CsvButton } from "@/components/csv-button";
 import { RxTabs } from "@/components/rx-tabs";
 import { rxLog } from "@/db/rx";
 import { addDays, formatDate, isISODate } from "@/lib/dates";
@@ -60,7 +61,16 @@ async function Log({ searchParams }: { searchParams: PageProps<"/prescriptions">
           <input type="checkbox" name="controlled" value="1" defaultChecked={controlled} /> Controlled substances only
         </label>
         <button className="btn">Run</button>
-        <div className="ml-auto"><PrintButton /></div>
+        <div className="ml-auto flex items-center gap-2">
+          <CsvButton
+            className="btn"
+            name={`Prescription log ${from} to ${to}${controlled ? " controlled" : ""}`}
+            today={ctx.today}
+            header={["Written on", "Patient", "Chart #", "Birth date", "Prescription", "Schedule", "Dispense", "Refills", "Prescriber", "Voided", "Void reason"]}
+            rows={rows.map((r) => [r.writtenOn, r.patientName, r.chartNo, r.birthDate, rxTitle(r), r.schedule ? `C-${r.schedule}` : null, dispenseLabel(r), r.refills, r.providerName, r.voidedAt ? "Yes" : "No", r.voidReason])}
+          />
+          <PrintButton />
+        </div>
       </form>
       <p className="mt-3 text-[13px] text-muted">
         {formatDate(from)} – {formatDate(to)}: {live.length} prescription{live.length === 1 ? "" : "s"}

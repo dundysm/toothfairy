@@ -12,6 +12,8 @@ import { plansPresented } from "@/db/followup";
 import { acceptance } from "@/lib/treatment-followup";
 import { reappointmentReport } from "@/db/reappointment";
 import { REAPPOINT_TARGET_PCT, reappointStats } from "@/lib/reappointment";
+import { CsvButton } from "@/components/csv-button";
+import { dollars } from "@/lib/report-builder";
 
 export const metadata: Metadata = { title: "Reports" };
 
@@ -20,6 +22,7 @@ export default function ReportsPage({ searchParams }: PageProps<"/reports">) {
     <div className="p-6">
       <div className="mb-4 flex items-baseline gap-4">
         <h1 className="text-[17px] font-semibold tracking-tight">Reports</h1>
+        <Link className="text-[12.5px] font-medium text-accent hover:underline" href="/reports/custom">Custom reports &amp; CSV export</Link>
         <Link className="text-[12.5px] text-muted hover:text-ink hover:underline" href="/reports/hygiene">Hygiene reappointment</Link>
         <Link className="text-[12.5px] text-muted hover:text-ink hover:underline" href="/referrals/sources">Referral sources</Link>
         <Link className="text-[12.5px] text-muted hover:text-ink hover:underline" href="/prescriptions">Prescription log</Link>
@@ -80,7 +83,10 @@ async function Reports({ searchParams }: { searchParams: PageProps<"/reports">["
 
       <div className="grid grid-cols-2 gap-4">
         <div className="card overflow-hidden">
-          <h2 className="border-b border-line px-4 py-2.5 text-[13px] font-semibold">Production by provider</h2>
+          <div className="flex items-baseline border-b border-line px-4 py-2.5">
+            <h2 className="text-[13px] font-semibold">Production by provider</h2>
+            <span className="ml-auto"><CsvButton name={`Production by provider ${from} to ${to}`} today={ctx.today} header={["Provider", "Abbreviation", "Procedures", "Production"]} rows={prod.map((r) => [r.provider, r.abbr, r.procedures, dollars(r.productionCents)])} /></span>
+          </div>
           <table className="table">
             <thead><tr><th>Provider</th><th className="text-right">Procedures</th><th className="text-right">Production</th></tr></thead>
             <tbody>
@@ -97,7 +103,17 @@ async function Reports({ searchParams }: { searchParams: PageProps<"/reports">["
         </div>
 
         <div className="card overflow-hidden">
-          <h2 className="border-b border-line px-4 py-2.5 text-[13px] font-semibold">Collections</h2>
+          <div className="flex items-baseline border-b border-line px-4 py-2.5">
+            <h2 className="text-[13px] font-semibold">Collections</h2>
+            <span className="ml-auto">
+              <CsvButton
+                name={`Collections ${from} to ${to}`}
+                today={ctx.today}
+                header={["Line", "Amount"]}
+                rows={[["Patient payments", dollars(patientPay)], ["Insurance payments", dollars(insurancePay)], ...[...byMethod.entries()].map(([m, v]) => [`  ${m}`, dollars(v)]), ["Total", dollars(collections)]]}
+              />
+            </span>
+          </div>
           <table className="table">
             <tbody>
               <tr><td>Patient payments</td><td className="text-right tabular-nums">{money(patientPay)}</td></tr>
@@ -113,7 +129,17 @@ async function Reports({ searchParams }: { searchParams: PageProps<"/reports">["
 
       <div className="card overflow-hidden">
         <div className="border-b border-line px-4 py-2.5">
-          <h2 className="text-[13px] font-semibold">Scheduled vs. actual production</h2>
+          <div className="flex items-baseline">
+            <h2 className="text-[13px] font-semibold">Scheduled vs. actual production</h2>
+            <span className="ml-auto">
+              <CsvButton
+                name={`Scheduled vs actual ${from} to ${to}`}
+                today={ctx.today}
+                header={["Provider", "Abbreviation", "Days", "Goal", "Scheduled", "Of it estimated", "Actual", "Goal to date", "Actual vs goal to date %", "Lost to broken visits"]}
+                rows={sva.map((r) => [r.name, r.abbr, r.days, dollars(r.goalCents), dollars(r.scheduledCents), dollars(r.estimatedCents), dollars(r.actualCents), dollars(r.goalToDateCents), goalPercent(r.actualCents, r.goalToDateCents), dollars(r.lostCents)])}
+              />
+            </span>
+          </div>
           <p className="text-[11.5px] text-muted">
             Scheduled: fees of the procedures on visits in this range (recall visits with nothing attached at their recall type&apos;s typical value; cancelled visits left out).
             Actual: procedures completed in this range. Goal: each provider&apos;s daily goal times the days they work; actual is measured against the goal for days up to today. Set goals under Schedule → Hours &amp; time off.
@@ -164,7 +190,17 @@ async function Reports({ searchParams }: { searchParams: PageProps<"/reports">["
 
       <div className="card overflow-hidden">
         <div className="border-b border-line px-4 py-2.5">
-          <h2 className="text-[13px] font-semibold">Case acceptance</h2>
+          <div className="flex items-baseline">
+            <h2 className="text-[13px] font-semibold">Case acceptance</h2>
+            <span className="ml-auto">
+              <CsvButton
+                name={`Case acceptance ${from} to ${to}`}
+                today={ctx.today}
+                header={["", "Plans", "Amount"]}
+                rows={[["Presented", cases.presented, dollars(cases.presentedCents)], ["Accepted", cases.accepted, dollars(cases.acceptedCents)], ["Declined", cases.rejected, dollars(cases.rejectedCents)], ["Not decided yet", cases.open, dollars(cases.openCents)]]}
+              />
+            </span>
+          </div>
           <p className="text-[11.5px] text-muted">Treatment plans created in this range, by what the patient decided. Follow up undecided plans from Recall &amp; lists → Treatment follow-up.</p>
         </div>
         <table className="table">
@@ -205,7 +241,17 @@ async function Reports({ searchParams }: { searchParams: PageProps<"/reports">["
       </div>
 
       <div className="card overflow-hidden">
-        <h2 className="border-b border-line px-4 py-2.5 text-[13px] font-semibold">Accounts receivable aging (all accounts, as of {formatDate(ctx.today)})</h2>
+        <div className="flex items-baseline border-b border-line px-4 py-2.5">
+          <h2 className="text-[13px] font-semibold">Accounts receivable aging (all accounts, as of {formatDate(ctx.today)})</h2>
+          <span className="ml-auto">
+            <CsvButton
+              name="Accounts receivable aging"
+              today={ctx.today}
+              header={["0-30", "31-60", "61-90", "90+", "Credits", "Balance", "Accounts with a balance"]}
+              rows={[[dollars(aging.current), dollars(aging.d31_60), dollars(aging.d61_90), dollars(aging.over90), dollars(-aging.credit), dollars(aging.balance), aging.accounts]]}
+            />
+          </span>
+        </div>
         <table className="table">
           <thead><tr><th className="text-right">0–30</th><th className="text-right">31–60</th><th className="text-right">61–90</th><th className="text-right">90+</th><th className="text-right">Credits</th><th className="text-right">Balance</th></tr></thead>
           <tbody>
