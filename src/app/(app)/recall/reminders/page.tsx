@@ -21,7 +21,7 @@ export default function RemindersPage() {
   );
 }
 
-const PURPOSE: Record<string, string> = { appointment_reminder: "Appointment reminder", recall_reminder: "Recall", confirmation: "Confirmed", manual: "Contact" };
+const PURPOSE: Record<string, string> = { appointment_reminder: "Appointment reminder", recall_reminder: "Recall", confirmation: "Confirmed", manual: "Contact", treatment_followup: "Treatment follow-up", asap_offer: "Earlier-time offer", patient_text: "Patient text", auto_reply: "Automatic reply" };
 const CHANNEL: Record<string, string> = { sms: "Text", email: "Email", phone: "Call", letter: "Letter", in_person: "In person" };
 
 async function Reminders() {
@@ -82,6 +82,8 @@ async function Reminders() {
                 </td>
                 <td className="whitespace-nowrap text-[12px]">
                   {c.status === "sent" && (c.transport === "dev-outbox" ? <span className="chip bg-warn-soft text-warn">Dev outbox</span> : <span className="chip bg-accent-soft text-accent">Sent</span>)}
+{c.status === "delivered" && <span className="chip bg-accent-soft text-accent">Delivered</span>}
+{c.status === "received" && <span className="chip bg-slate-100 text-slate-700">Received</span>}
                   {c.status === "failed" && <span className="chip bg-danger-soft text-danger" title={c.error ?? ""}>Failed</span>}
                   {c.status === "queued" && <span className="chip bg-slate-100 text-slate-700">Queued</span>}
                   {c.status === "logged" && <span className="chip bg-slate-100 text-slate-700">Logged</span>}

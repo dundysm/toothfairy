@@ -12,6 +12,9 @@ import { FormsSettings } from "./forms-settings";
 import { formTemplatesForSetup } from "@/server/forms";
 import { listBridgeDevices } from "@/server/imaging";
 import { publicBaseUrl } from "@/server/recall";
+import { getTransport } from "@/jobs/transport";
+import { TextingSettings } from "./texting-settings";
+import { formatPhone } from "@/lib/texting";
 
 export const metadata: Metadata = { title: "Practice settings" };
 
@@ -48,6 +51,13 @@ async function Settings() {
       </section>
       <StatementSettingsForm message={p.statementMessage ?? ""} dueDays={p.statementDueDays} />
       <BookingSettings {...(await bookingSettings(ctx))} origin={await publicBaseUrl()} />
+      <TextingSettings
+        smsNumber={p.smsNumber ? formatPhone(p.smsNumber) : ""}
+        afterHours={p.smsAfterHoursReply}
+        quickReplies={p.smsQuickReplies}
+        provider={getTransport("sms").name as "twilio" | "dev-outbox" | "none"}
+        origin={await publicBaseUrl()}
+      />
       <FormsSettings
         templates={(await formTemplatesForSetup(ctx)).map((t) => ({ id: t.id, name: t.name, version: t.version, requiresSignature: t.requiresSignature, newPatient: t.newPatient, active: t.active, questions: t.fields.filter((f) => f.type !== "heading" && f.type !== "statement").length }))}
         withBooking={p.formsWithBooking}

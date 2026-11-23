@@ -4,6 +4,7 @@ import { Suspense } from "react";
 import { logout } from "@/app/auth-actions";
 import { ROLE_LABEL } from "@/lib/permissions";
 import { getContext } from "@/lib/session";
+import { unreadTotal } from "@/db/texting";
 import { NAV_ITEMS } from "./nav-items";
 import { NavLinks, NavLinksActive } from "./nav-links";
 
@@ -27,7 +28,8 @@ export function Nav() {
 
 async function NavBody() {
   const ctx = await getContext({ allowMustChange: true });
-  const items = NAV_ITEMS.filter((i) => !i.perm || ctx.can(i.perm));
+  const unread = ctx.can("messages.send") ? await unreadTotal(ctx.db, ctx.practiceId) : 0;
+  const items = NAV_ITEMS.filter((i) => !i.perm || ctx.can(i.perm)).map((i) => (i.href === "/messages" && unread ? { ...i, badge: unread } : i));
   return (
     <>
       <NavLinksActive items={items} />

@@ -498,8 +498,8 @@ export function ScheduleBoard(props: {
                       <span className="text-muted">{new Date(m.at).toLocaleString("en-US", { timeZone: timezone, month: "short", day: "numeric", hour: "numeric", minute: "2-digit" })}</span>
                       <span>
                         {m.direction === "in"
-                          ? m.purpose === "confirmation" ? "Patient replied by link" : "Patient confirmed by link"
-                          : `${m.channel === "sms" ? "Text" : m.channel === "email" ? "Email" : m.channel === "phone" ? "Call" : m.channel} ${m.purpose === "confirmation" ? "booking confirmation" : m.purpose === "asap_offer" ? "offering an earlier time" : m.status === "logged" ? "logged" : "reminder"}`}
+                          ? m.status === "received" ? (m.purpose === "confirmation" ? "Patient confirmed by text reply" : "Patient texted") : "Patient confirmed by link"
+                          : `${m.channel === "sms" ? "Text" : m.channel === "email" ? "Email" : m.channel === "phone" ? "Call" : m.channel} ${m.purpose === "confirmation" ? "booking confirmation" : m.purpose === "asap_offer" ? "offering an earlier time" : m.purpose === "auto_reply" ? "automatic reply" : m.status === "logged" ? "logged" : "reminder"}`}
                         {m.status === "failed" ? <span className="text-danger"> · failed</span> : m.transport === "dev-outbox" ? <span className="text-muted"> · dev outbox</span> : ""}
                       </span>
                     </li>

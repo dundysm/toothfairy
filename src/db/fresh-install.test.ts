@@ -97,9 +97,20 @@ describe("fresh install", () => {
     // every appointment reminder carries a confirm link token; texts only go to patients who agreed
     const noToken = await one<{ n: number }>(sql`select count(*)::int n from communications where purpose = 'appointment_reminder' and token_hash is null`);
     expect(noToken.n).toBe(0);
-    const badText = await one<{ n: number }>(sql`select count(*)::int n from communications c join patients p on p.id = c.patient_id where c.channel = 'sms' and c.direction = 'out' and c.status <> 'logged' and not p.text_ok`);
+    // (not counting the STOP confirmation, or texts sent before the patient opted out)
+    const badText = await one<{ n: number }>(sql`select count(*)::int n from communications c join patients p on p.id = c.patient_id left join sms_conversations sc on sc.id = c.conversation_id
+      where c.channel = 'sms' and c.direction = 'out' and c.status <> 'logged' and not p.text_ok and c.purpose <> 'auto_reply' and not coalesce(sc.opt_out_patient_ids @> jsonb_build_array(c.patient_id), false)`);
     expect(badText.n).toBe(0);
     const links = await one<{ n: number }>(sql`select count(*)::int n from communications where purpose = 'appointment_reminder' and body like '%http://test.local/c/%'`);
     expect(links.n).toBeGreaterThan(0);
+
+    // texting demo: a reply that confirmed a visit, texts waiting for a reply, an unknown number, a STOP
+    const texting = await one<{ confirmed: number; waiting: number; unknown: number; stopped: number; unthreaded: number }>(sql`select
+      (select count(*)::int from communications where direction = 'in' and purpose = 'confirmation' and status = 'received') confirmed,
+      (select count(*)::int from sms_conversations where status = 'open' and unread > 0) waiting,
+      (select count(*)::int from sms_conversations where patient_id is null) unknown,
+      (select count(*)::int from sms_conversations where opted_out_at is not null) stopped,
+      (select count(*)::int from communications where channel = 'sms' and conversation_id is null) unthreaded`);
+    expect(texting).toEqual({ confirmed: 1, waiting: 3, unknown: 1, stopped: 1, unthreaded: 0 });
   }, 120_000);
 });

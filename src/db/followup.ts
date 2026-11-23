@@ -213,7 +213,7 @@ export async function unscheduledTreatment(db: AnyDb, practiceId: number, today:
       .where(and(eq(s.communications.practiceId, practiceId), inArray(s.communications.patientId, ids), eq(s.communications.purpose, "treatment_followup")))
       .orderBy(desc(s.communications.createdAt));
     for (const c of contacts) {
-      const p = byPatient.get(c.patientId)!;
+      const p = byPatient.get(c.patientId!)!;
       p.lastContact ??= { at: c.at.toISOString(), channel: c.channel, outcome: c.outcome };
     }
   }

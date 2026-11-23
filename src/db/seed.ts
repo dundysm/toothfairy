@@ -20,6 +20,7 @@ import { createReferral, type NewReferral } from "./referrals";
 import { storeDocument } from "./doc-store";
 import { demoInsuranceCard, demoPdf } from "./demo-docs";
 import { hygieneEvents, hygieneVisits } from "./reappointment";
+import { seedTexting } from "./demo-texting";
 
 /*
  * Demo practice. Runs once, when the database has no practices.
@@ -419,6 +420,7 @@ export async function seedDemoExtras(db: AnyDb): Promise<void> {
   await seedDocuments(db, P, todayISO(practice.timezone));
   await seedProductionGoals(db, P);
   await seedReappointments(db, P, todayISO(practice.timezone));
+  await seedTexting(db, P, todayISO(practice.timezone));
   // online booking on, with the standard visit types (first time only)
   if (!practice.bookingSlug) {
     await ensureBookingDefaults(db, P);

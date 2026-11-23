@@ -43,6 +43,13 @@ links in messages) and `CRON_SECRET`, and call `POST /api/reminders/run` with
 `Authorization: Bearer $CRON_SECRET` every 15 minutes (Vercel Cron sends that
 header for you).
 
+Texting: set `TWILIO_ACCOUNT_SID` and `TWILIO_AUTH_TOKEN` (and optionally
+`TWILIO_MESSAGING_SERVICE_SID`), enter the practice's texting number under
+Practice settings → Texting, and point the number's incoming-message webhook at
+`POST $TOOTHFAIRY_PUBLIC_URL/api/sms/inbound`. Delivery updates come back to
+`/api/sms/status`. Every webhook is signature-checked. Until Twilio is set,
+texts go to the dev outbox (development) or fail with a clear error (production).
+
 Branding: the logo lives in `public/brand/` (source image, the sign-in emblem
 and the sidebar mark); `src/app/icon.png` / `apple-icon.png` are cut from it.
 Colours are the `--brand-*` and `--nav-*` tokens in `src/app/globals.css`.
@@ -236,9 +243,27 @@ Colours are the `--brand-*` and `--nav-*` tokens in `src/app/globals.css`.
   the visit confirmed — and recall reminders (2 weeks before due, 1 month
   overdue); editable templates with live preview and text-segment count; quiet
   hours 9 PM–8 AM; texts only with recorded consent; full contact log per
-  patient and practice-wide. No SMS/email provider is connected yet: in
-  development messages land in a dev outbox shown on screen; in production
-  they fail loudly until a provider (with a BAA) is configured.
+  patient and practice-wide. Texts go through Twilio once it's configured
+  (see above); no email provider is connected yet. Without a provider,
+  development messages land in a dev outbox shown on screen and production
+  fails loudly.
+- **Two-way texting** (Messages) — one conversation per phone number, holding
+  everything texted to it (reminders, staff texts, automatic replies) and
+  everything the patient sends back. Inbox with Needs reply / Unread / Done,
+  search, unread badge in the sidebar, refreshes itself. Replying "C" or "Yes"
+  right after an appointment reminder confirms the visit (every reminded visit
+  on that phone, family included) and texts back a confirmation. A "yes" that
+  answers a staff text doesn't confirm anything. STOP and the other carrier
+  keywords stop all texts to the number and turn off text consent for whoever
+  uses it, so reminders fall back to email. START undoes it. CANCEL also opts
+  out but is flagged, since the patient may have meant their appointment.
+  HELP is answered. An optional auto-reply goes out when the office is closed
+  (office hours and closed days, once per 12 hours per number). Texts from
+  numbers that match no patient (or a shared family number) can be linked to
+  the right patient. Staff can reply once a number has texted in; starting a
+  conversation needs recorded consent. Quick replies are editable. "Text" on
+  the patient header opens their conversation. In the dev outbox, "Simulate a
+  patient reply" runs a text through the same path a real reply takes.
 - **Ledger** — family account; completing a procedure posts the charge;
   patient + insurance payments; credit/debit adjustments; append-only with
   reversals (reversing a procedure charge puts it back on the treatment plan);

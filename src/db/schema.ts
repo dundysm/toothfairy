@@ -58,6 +58,10 @@ export const practices = pgTable("practices", {
   bookingHorizonDays: integer("booking_horizon_days").notNull().default(60),
   bookingMessage: text("booking_message"), // shown on the booking page
   formsWithBooking: boolean("forms_with_booking").notNull().default(true), // new patients who book online get their intake forms
+  // two-way texting
+  smsNumber: text("sms_number"), // the practice's texting number (E.164); patient replies to it reach the Messages inbox
+  smsAfterHoursReply: text("sms_after_hours_reply"), // sent once per 12 hours to texts that arrive while the office is closed; null = off
+  smsQuickReplies: jsonb("sms_quick_replies").$type<string[]>().notNull().default([]),
   createdAt: createdAt(),
 });
 
@@ -694,8 +698,35 @@ export const patientRecalls = pgTable(
 );
 
 export const commChannel = pgEnum("comm_channel", ["sms", "email", "phone", "letter", "in_person"]);
-export const commPurpose = pgEnum("comm_purpose", ["appointment_reminder", "recall_reminder", "confirmation", "manual", "treatment_followup", "asap_offer"]);
-export const commStatus = pgEnum("comm_status", ["queued", "sent", "failed", "logged"]);
+export const commPurpose = pgEnum("comm_purpose", ["appointment_reminder", "recall_reminder", "confirmation", "manual", "treatment_followup", "asap_offer", "patient_text", "auto_reply"]);
+export const commStatus = pgEnum("comm_status", ["queued", "sent", "failed", "logged", "delivered", "received"]);
+
+/**
+ * One text conversation per phone number. Every text to or from the number
+ * (reminders included) belongs to it. A number can be shared by a family, so
+ * patientId is who the office is talking to; it's empty for numbers that
+ * match no patient (or several) until staff pick one.
+ */
+export const smsConversations = pgTable(
+  "sms_conversations",
+  {
+    id: serial("id").primaryKey(),
+    practiceId: integer("practice_id").notNull().references(() => practices.id),
+    phone: text("phone").notNull(), // E.164
+    patientId: integer("patient_id").references((): AnyPgColumn => patients.id),
+    status: text("status", { enum: ["open", "done"] }).notNull().default("open"),
+    unread: integer("unread").notNull().default(0), // patient texts nobody has opened yet
+    lastMessageAt: timestamp("last_message_at", { withTimezone: true }),
+    lastInboundAt: timestamp("last_inbound_at", { withTimezone: true }),
+    // the number texted STOP: nothing may be texted to it until it texts START
+    optedOutAt: timestamp("opted_out_at", { withTimezone: true }),
+    optOutKeyword: text("opt_out_keyword"),
+    optOutPatientIds: jsonb("opt_out_patient_ids").$type<number[]>().notNull().default([]), // whose text consent the STOP turned off (START turns it back on)
+    autoReplyAt: timestamp("auto_reply_at", { withTimezone: true }), // last after-hours auto-reply
+    createdAt: createdAt(),
+  },
+  (t) => [uniqueIndex("sms_conversations_phone").on(t.practiceId, t.phone), index("sms_conversations_recent").on(t.practiceId, t.lastMessageAt)],
+);
 
 /**
  * Every contact with a patient: automatic reminders, messages staff send, and
@@ -707,7 +738,7 @@ export const communications = pgTable(
   {
     id: serial("id").primaryKey(),
     practiceId: integer("practice_id").notNull().references(() => practices.id),
-    patientId: integer("patient_id").notNull().references(() => patients.id),
+    patientId: integer("patient_id").references(() => patients.id), // empty only for texts from a number that matches no patient
     channel: commChannel("channel").notNull(),
     direction: text("direction", { enum: ["out", "in"] }).notNull().default("out"),
     purpose: commPurpose("purpose").notNull(),
@@ -718,6 +749,10 @@ export const communications = pgTable(
     recallDue: date("recall_due"), // the due date a recall reminder was about (one reminder per rule per due date)
     ruleId: integer("rule_id").references((): AnyPgColumn => reminderRules.id),
     toAddress: text("to_address"),
+    fromAddress: text("from_address"), // incoming texts: the sender's number
+    conversationId: integer("conversation_id").references(() => smsConversations.id),
+    externalId: text("external_id"), // the SMS provider's message id (delivery updates and duplicate webhooks)
+    deliveredAt: timestamp("delivered_at", { withTimezone: true }),
     subject: text("subject"),
     body: text("body"),
     transport: text("transport"), // which sender handled it, e.g. "dev-outbox"
@@ -733,6 +768,8 @@ export const communications = pgTable(
     index("communications_appt").on(t.appointmentId),
     index("communications_practice_at").on(t.practiceId, t.createdAt),
     uniqueIndex("communications_token").on(t.tokenHash),
+    uniqueIndex("communications_external").on(t.externalId),
+    index("communications_conversation").on(t.conversationId, t.createdAt),
   ],
 );
 

@@ -25,6 +25,7 @@ export function NavLinks({ path, items }: { path: string; items: NavItem[] }) {
                 <path d={it.icon} />
               </svg>
               {it.label}
+              {it.badge ? <span className="ml-auto rounded-full bg-brand-lavender px-1.5 text-[10px] font-semibold leading-4 text-brand-night" aria-label={`${it.badge} unread`}>{it.badge > 99 ? "99+" : it.badge}</span> : null}
             </Link>
           </li>
         );

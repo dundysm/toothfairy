@@ -14,7 +14,10 @@ import {
   resolveChannel,
   type TemplateVars,
 } from "../lib/recall";
-import { getTransport, type OutgoingMessage } from "./transport";
+import type { OutgoingMessage } from "./transport";
+import { deliver } from "./deliver";
+
+export { deliver };
 
 /*
  * The reminder job. Safe to run as often as you like (every 15 minutes is
@@ -44,24 +47,6 @@ async function practicePhone(db: AnyDb, practice: Practice) {
   if (practice.phone) return practice.phone;
   const [loc] = await db.select({ phone: s.locations.phone }).from(s.locations).where(eq(s.locations.practiceId, practice.id)).orderBy(asc(s.locations.id)).limit(1);
   return loc?.phone ?? "the office";
-}
-
-/** Record a message, hand it to the transport, and store the outcome. */
-export async function deliver(
-  db: AnyDb,
-  row: Omit<typeof s.communications.$inferInsert, "status" | "toAddress" | "subject" | "body" | "channel" | "direction">,
-  msg: OutgoingMessage,
-) {
-  const [c] = await db
-    .insert(s.communications)
-    .values({ ...row, channel: msg.channel, direction: "out", status: "queued", toAddress: msg.to, subject: msg.channel === "email" ? msg.subject : null, body: msg.body })
-    .returning({ id: s.communications.id });
-  const r = await getTransport().send(msg);
-  await db
-    .update(s.communications)
-    .set(r.ok ? { status: "sent", transport: r.transport, sentAt: new Date() } : { status: "failed", transport: r.transport, error: r.error })
-    .where(eq(s.communications.id, c.id));
-  return { id: c.id, ok: r.ok, error: r.ok ? null : r.error };
 }
 
 export async function runReminders(db: AnyDb, practice: Practice, opts: { now?: Date; baseUrl: string }): Promise<RunSummary> {

@@ -1,10 +1,11 @@
 import type { Permission } from "@/lib/permissions";
 
-export type NavItem = { href: string; label: string; icon: string; perm?: Permission };
+export type NavItem = { href: string; label: string; icon: string; perm?: Permission; badge?: number };
 
 export const NAV_ITEMS: NavItem[] = [
   { href: "/schedule", label: "Schedule", perm: "schedule.view", icon: "M8 7V3m8 4V3M4 11h16M5 5h14a1 1 0 0 1 1 1v13a1 1 0 0 1-1 1H5a1 1 0 0 1-1-1V6a1 1 0 0 1 1-1z" },
   { href: "/patients", label: "Patients", perm: "patients.view", icon: "M16 19v-1a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v1M9 10a3 3 0 1 0 0-6 3 3 0 0 0 0 6zm13 9v-1a4 4 0 0 0-3-3.87M16 4.13a3 3 0 0 1 0 5.74" },
+  { href: "/messages", label: "Messages", perm: "messages.send", icon: "M21 12a8 8 0 0 1-11.6 7.1L4 20l1-4.6A8 8 0 1 1 21 12zM8 11h.01M12 11h.01M16 11h.01" },
   { href: "/recall", label: "Recall & lists", perm: "schedule.view", icon: "M3 12a9 9 0 1 0 3-6.7L3 8m0-5v5h5m4-1v5l3 2" },
   { href: "/referrals", label: "Referrals", perm: "patients.view", icon: "M7 17 17 7M9 7h8v8M5 12v7h7" },
   { href: "/lab-cases", label: "Lab cases", perm: "schedule.view", icon: "M5 21h14M7 21V9l5-5 5 5v12M10 21v-5h4v5M9 11h6" },
