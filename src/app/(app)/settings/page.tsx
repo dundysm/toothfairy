@@ -12,7 +12,9 @@ import { FormsSettings } from "./forms-settings";
 import { formTemplatesForSetup } from "@/server/forms";
 import { listBridgeDevices } from "@/server/imaging";
 import { publicBaseUrl } from "@/server/recall";
-import { getTransport } from "@/jobs/transport";
+import { getTransport, smtpConfig } from "@/jobs/transport";
+import { listSuppressions } from "@/db/email";
+import { EmailSettings } from "./email-settings";
 import { TextingSettings } from "./texting-settings";
 import { formatPhone } from "@/lib/texting";
 
@@ -57,6 +59,17 @@ async function Settings() {
         quickReplies={p.smsQuickReplies}
         provider={getTransport("sms").name as "twilio" | "dev-outbox" | "none"}
         origin={await publicBaseUrl()}
+      />
+      <EmailSettings
+        practiceName={p.name}
+        fromName={p.emailFromName}
+        fromAddress={p.emailFromAddress}
+        replyTo={p.emailReplyTo}
+        envFrom={smtpConfig()?.from ?? null}
+        provider={{ kind: getTransport("email").name as "smtp" | "dev-outbox" | "none", host: smtpConfig()?.host ?? null }}
+        eventsReady={!!process.env.EMAIL_WEBHOOK_SECRET}
+        origin={await publicBaseUrl()}
+        blocked={(await listSuppressions(ctx.db, ctx.practiceId)).map((b) => ({ ...b, at: b.createdAt.toISOString() }))}
       />
       <FormsSettings
         templates={(await formTemplatesForSetup(ctx)).map((t) => ({ id: t.id, name: t.name, version: t.version, requiresSignature: t.requiresSignature, newPatient: t.newPatient, active: t.active, questions: t.fields.filter((f) => f.type !== "heading" && f.type !== "statement").length }))}

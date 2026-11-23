@@ -50,6 +50,17 @@ Practice settings → Texting, and point the number's incoming-message webhook a
 `/api/sms/status`. Every webhook is signature-checked. Until Twilio is set,
 texts go to the dev outbox (development) or fail with a clear error (production).
 
+Email: set `SMTP_URL` (for example `smtps://USER:PASS@email-smtp.us-east-1.amazonaws.com`)
+or `SMTP_HOST` + `SMTP_PORT` + `SMTP_USER` + `SMTP_PASS`, using a provider that
+signs a HIPAA BAA (Amazon SES, Google Workspace, Microsoft 365, Paubox…). Enter
+the From address under Practice settings → Email (or set `EMAIL_FROM`), and
+verify that domain with the provider (SPF + DKIM). For bounces and spam
+complaints, set `EMAIL_WEBHOOK_SECRET` and send the provider's notifications to
+`POST $TOOTHFAIRY_PUBLIC_URL/api/email/events` with `Authorization: Bearer
+<secret>` (or as the basic-auth password, which is how Amazon SNS can send it;
+SES notifications through SNS are understood as they are). Until SMTP is set,
+emails go to the dev outbox or fail with a clear error, same as texts.
+
 Branding: the logo lives in `public/brand/` (source image, the sign-in emblem
 and the sidebar mark); `src/app/icon.png` / `apple-icon.png` are cut from it.
 Colours are the `--brand-*` and `--nav-*` tokens in `src/app/globals.css`.
@@ -264,6 +275,24 @@ Colours are the `--brand-*` and `--nav-*` tokens in `src/app/globals.css`.
   conversation needs recorded consent. Quick replies are editable. "Text" on
   the patient header opens their conversation. In the dev outbox, "Simulate a
   patient reply" runs a text through the same path a real reply takes.
+- **Email** — every patient email (reminders, follow-ups, form links,
+  statements, staff messages) goes out over SMTP as a branded HTML email with a
+  plain-text part, the practice's name, address and phone, and Reply-To set to
+  the office inbox. Each carries its own unsubscribe link plus one-click
+  unsubscribe headers (`List-Unsubscribe` / RFC 8058, which Gmail and Yahoo
+  require). Unsubscribes, addresses the mail server refuses, hard bounces and
+  spam complaints put the address on a blocked list: nothing more is emailed to
+  it and "Email OK" turns off for everyone using it. Staff see the list under
+  Practice settings → Email and can remove an address (which turns "Email OK"
+  back on), block one by hand, or send themselves a test email. "View the
+  email" in the contact log shows exactly what the patient got.
+- **Emailed statements** — guarantors can choose emailed statements (Patient
+  info). A statement run emails those accounts a link (no amounts in the email
+  itself) and prints the rest; an account whose address is blocked falls back
+  to print and is flagged. The link opens the statement after the account
+  holder's birth date matches (five wrong tries lock it; links last 90 days),
+  with a print button. "Email statement" on the ledger sends one now. Runs and
+  ledgers show what was emailed and whether it was opened.
 - **Ledger** — family account; completing a procedure posts the charge;
   patient + insurance payments; credit/debit adjustments; append-only with
   reversals (reversing a procedure charge puts it back on the treatment plan);

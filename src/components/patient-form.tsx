@@ -23,6 +23,8 @@ type Patient = {
   contactPref?: string | null;
   textOk?: boolean;
   emailOk?: boolean;
+  statementByEmail?: boolean;
+  guarantorId?: number | null;
 };
 
 export function PatientForm(props: {
@@ -32,8 +34,11 @@ export function PatientForm(props: {
   guarantor?: { id: number; name: string } | null;
   submitLabel: string;
   readOnly?: boolean;
+  /** the patient's email address is on the blocked list (unsubscribed, bounced…) */
+  emailBlocked?: string | null;
 }) {
-  const { action, providers, patient = {}, guarantor, submitLabel, readOnly = false } = props;
+  const { action, providers, patient = {}, guarantor, submitLabel, readOnly = false, emailBlocked } = props;
+  const isGuarantor = !patient.id || !patient.guarantorId || patient.guarantorId === patient.id;
   const [state, formAction, pending] = useActionState(action, null);
 
   const field = (name: keyof Patient, label: string, opts: { type?: string; span?: number; placeholder?: string } = {}) => (
@@ -107,6 +112,13 @@ export function PatientForm(props: {
           <input type="checkbox" name="emailOk" defaultChecked={patient.emailOk ?? true} className="mt-0.5" />
           <span>Email OK</span>
         </label>
+        {isGuarantor && (
+          <label className="col-span-2 flex items-start gap-2 text-[13px]">
+            <input type="checkbox" name="statementByEmail" defaultChecked={patient.statementByEmail ?? false} className="mt-0.5" />
+            <span>Email statements instead of mailing them <span className="text-xs text-muted">(a secure link; opened with this person&apos;s date of birth)</span></span>
+          </label>
+        )}
+        {emailBlocked && <p className="col-span-4 rounded-md bg-warn-soft px-3 py-2 text-[12px] text-warn">{emailBlocked}</p>}
       </fieldset>
 
       <fieldset className="mt-5 grid grid-cols-2 gap-3">

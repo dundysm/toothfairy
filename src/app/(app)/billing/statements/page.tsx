@@ -37,12 +37,13 @@ async function Statements() {
       <section className="card overflow-hidden">
         <h2 className="border-b border-line px-4 py-2.5 text-[13px] font-semibold">Recent statement runs</h2>
         <table className="table">
-          <thead><tr><th>Date</th><th className="text-right">Statements</th><th className="text-right">Total due</th><th>By</th><th /></tr></thead>
+          <thead><tr><th>Date</th><th className="text-right">Statements</th><th>Emailed</th><th className="text-right">Total due</th><th>By</th><th /></tr></thead>
           <tbody>
             {batches.map((b) => (
               <tr key={b.batch ?? b.firstId}>
                 <td>{formatDate(b.statementDate)}</td>
                 <td className="text-right tabular-nums">{b.count}</td>
+                <td className="text-xs text-muted">{b.emailed ? `${b.emailed} · ${b.viewed} opened` : "—"}</td>
                 <td className="text-right tabular-nums">{money(b.totalDue)}</td>
                 <td className="text-xs text-muted">{b.by ?? "—"}</td>
                 <td className="text-right">
@@ -50,7 +51,7 @@ async function Statements() {
                 </td>
               </tr>
             ))}
-            {!batches.length && <tr><td colSpan={5} className="py-6 text-center text-muted">No statements sent yet.</td></tr>}
+            {!batches.length && <tr><td colSpan={6}className="py-6 text-center text-muted">No statements sent yet.</td></tr>}
           </tbody>
         </table>
       </section>

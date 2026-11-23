@@ -80,6 +80,7 @@ const patientInput = z.object({
   contactPref: z.enum(["", "text", "email", "phone"]).default("").transform((v) => (v === "" ? null : v)),
   textOk: z.literal("on").optional().transform((v) => v === "on"),
   emailOk: z.literal("on").optional().transform((v) => v === "on"),
+  statementByEmail: z.literal("on").optional().transform((v) => v === "on"),
 });
 
 export async function createPatient(_prev: ActionResult | null, form: FormData): Promise<ActionResult> {

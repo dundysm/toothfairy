@@ -21,7 +21,7 @@ export default function RemindersPage() {
   );
 }
 
-const PURPOSE: Record<string, string> = { appointment_reminder: "Appointment reminder", recall_reminder: "Recall", confirmation: "Confirmed", manual: "Contact", treatment_followup: "Treatment follow-up", asap_offer: "Earlier-time offer", patient_text: "Patient text", auto_reply: "Automatic reply" };
+const PURPOSE: Record<string, string> = { appointment_reminder: "Appointment reminder", recall_reminder: "Recall", confirmation: "Confirmed", manual: "Contact", treatment_followup: "Treatment follow-up", asap_offer: "Earlier-time offer", patient_text: "Patient text", auto_reply: "Automatic reply", statement: "Statement" };
 const CHANNEL: Record<string, string> = { sms: "Text", email: "Email", phone: "Call", letter: "Letter", in_person: "In person" };
 
 async function Reminders() {
@@ -71,6 +71,7 @@ async function Reminders() {
                 </td>
                 <td className="w-full max-w-0 min-w-56 text-[12px]">
                   {c.subject && <div className="font-medium">{c.subject}</div>}
+                  {c.channel === "email" && c.direction === "out" && c.body && <Link className="text-[11px] text-accent underline" href={`/messages/email/${c.id}`}>View the email</Link>}
                   {c.body ? (
                     <details>
                       <summary className="cursor-pointer truncate text-muted">{c.body.split("\n")[0]}</summary>

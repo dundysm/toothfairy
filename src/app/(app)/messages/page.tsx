@@ -162,6 +162,7 @@ const OUT_LABEL: Record<string, string> = {
   treatment_followup: "Treatment follow-up",
   asap_offer: "Earlier-time offer",
   auto_reply: "Automatic reply",
+  statement: "Statement",
 };
 
 function Bubble({ m, convPatientId, tz }: { m: ThreadMessage; convPatientId: number | null; tz: string }) {

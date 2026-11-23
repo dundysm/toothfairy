@@ -117,7 +117,7 @@ export async function runReminders(db: AnyDb, practice: Practice, opts: { now?: 
         ch.channel === "sms"
           ? { channel: "sms", to: ch.to, body: renderTemplate(rule.smsBody, vars) }
           : { channel: "email", to: ch.to, subject: renderTemplate(rule.emailSubject, vars), body: renderTemplate(rule.emailBody, vars) };
-      const r = await deliver(db, { practiceId: practice.id, patientId: patient.id, purpose: "appointment_reminder", appointmentId: appt.id, ruleId, tokenHash: hashToken(token) }, msg);
+      const r = await deliver(db, { practiceId: practice.id, patientId: patient.id, purpose: "appointment_reminder", appointmentId: appt.id, ruleId, tokenHash: hashToken(token) }, msg, { baseUrl: opts.baseUrl });
       if (r.ok) summary.sent++;
       else summary.failed++;
     }
@@ -158,7 +158,7 @@ export async function runReminders(db: AnyDb, practice: Practice, opts: { now?: 
         ch.channel === "sms"
           ? { channel: "sms", to: ch.to, body: renderTemplate(rule.smsBody, vars) }
           : { channel: "email", to: ch.to, subject: renderTemplate(rule.emailSubject, vars), body: renderTemplate(rule.emailBody, vars) };
-      const r = await deliver(db, { practiceId: practice.id, patientId: row.patientId, purpose: "recall_reminder", recallTypeId: row.recallTypeId, recallDue: row.due, ruleId: rule.id }, msg);
+      const r = await deliver(db, { practiceId: practice.id, patientId: row.patientId, purpose: "recall_reminder", recallTypeId: row.recallTypeId, recallDue: row.due, ruleId: rule.id }, msg, { baseUrl: opts.baseUrl });
       if (r.ok) summary.sent++;
       else summary.failed++;
     }

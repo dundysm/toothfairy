@@ -112,5 +112,16 @@ describe("fresh install", () => {
       (select count(*)::int from sms_conversations where opted_out_at is not null) stopped,
       (select count(*)::int from communications where channel = 'sms' and conversation_id is null) unthreaded`);
     expect(texting).toEqual({ confirmed: 1, waiting: 3, unknown: 1, stopped: 1, unthreaded: 0 });
+
+    // email demo: accounts on emailed statements (one bounced), a patient who unsubscribed; blocked addresses have email turned off
+    const email = await one<{ estatements: number; bounced: number; unsubscribed: number; stillOk: number; from: string }>(sql`select
+      (select count(*)::int from patients where statement_by_email) estatements,
+      (select count(*)::int from email_suppressions where reason = 'bounce') bounced,
+      (select count(*)::int from email_suppressions where reason = 'unsubscribe') unsubscribed,
+      (select count(*)::int from patients p join email_suppressions e on e.email = lower(trim(p.email)) and e.practice_id = p.practice_id where p.email_ok) "stillOk",
+      (select email_from_address from practices order by id limit 1) "from"`);
+    expect(email).toEqual({ estatements: 6, bounced: 1, unsubscribed: 1, stillOk: 0, from: "hello@demo-family-dental.test" });
+    const unsubLinks = await one<{ n: number }>(sql`select count(*)::int n from communications where channel = 'email' and status = 'sent' and unsubscribe_hash is null`);
+    expect(unsubLinks.n).toBe(0);
   }, 120_000);
 });

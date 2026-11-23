@@ -62,6 +62,10 @@ export const practices = pgTable("practices", {
   smsNumber: text("sms_number"), // the practice's texting number (E.164); patient replies to it reach the Messages inbox
   smsAfterHoursReply: text("sms_after_hours_reply"), // sent once per 12 hours to texts that arrive while the office is closed; null = off
   smsQuickReplies: jsonb("sms_quick_replies").$type<string[]>().notNull().default([]),
+  // email: who patient emails come from. Replies go to emailReplyTo (or the From address), the office's real inbox.
+  emailFromName: text("email_from_name"), // null = the practice name
+  emailFromAddress: text("email_from_address"), // must be an address the email provider lets this server send as
+  emailReplyTo: text("email_reply_to"),
   createdAt: createdAt(),
 });
 
@@ -243,6 +247,7 @@ export const patients = pgTable(
     contactPref: text("contact_pref", { enum: ["text", "email", "phone"] }),
     textOk: boolean("text_ok").notNull().default(false),
     emailOk: boolean("email_ok").notNull().default(true),
+    statementByEmail: boolean("statement_by_email").notNull().default(false), // guarantors: email statements (a secure link) instead of mailing them
     // how they found us: a source, and the patient or doctor who sent them
     referralSource: text("referral_source"), // see REFERRAL_SOURCES in src/lib/referrals.ts
     referredByPatientId: integer("referred_by_patient_id").references((): AnyPgColumn => patients.id),
@@ -456,7 +461,14 @@ export const statements = pgTable(
     aging: jsonb("aging").$type<{ current: number; d31_60: number; d61_90: number; over90: number }>().notNull(),
     lines: jsonb("lines").$type<StatementLine[]>().notNull(),
     message: text("message"),
-    method: text("method").notNull().default("print"),
+    method: text("method").notNull().default("print"), // print | email
+    // emailed statements: a link to /s/<token>, opened with the guarantor's birth date
+    emailedTo: text("emailed_to"),
+    viewTokenHash: text("view_token_hash").unique(),
+    viewSessionHash: text("view_session_hash"),
+    viewAttempts: integer("view_attempts").notNull().default(0),
+    viewExpiresAt: timestamp("view_expires_at", { withTimezone: true }),
+    viewedAt: timestamp("viewed_at", { withTimezone: true }),
     createdBy: integer("created_by").references((): AnyPgColumn => users.id),
     createdAt: createdAt(),
   },
@@ -698,7 +710,7 @@ export const patientRecalls = pgTable(
 );
 
 export const commChannel = pgEnum("comm_channel", ["sms", "email", "phone", "letter", "in_person"]);
-export const commPurpose = pgEnum("comm_purpose", ["appointment_reminder", "recall_reminder", "confirmation", "manual", "treatment_followup", "asap_offer", "patient_text", "auto_reply"]);
+export const commPurpose = pgEnum("comm_purpose", ["appointment_reminder", "recall_reminder", "confirmation", "manual", "treatment_followup", "asap_offer", "patient_text", "auto_reply", "statement"]);
 export const commStatus = pgEnum("comm_status", ["queued", "sent", "failed", "logged", "delivered", "received"]);
 
 /**
@@ -726,6 +738,27 @@ export const smsConversations = pgTable(
     createdAt: createdAt(),
   },
   (t) => [uniqueIndex("sms_conversations_phone").on(t.practiceId, t.phone), index("sms_conversations_recent").on(t.practiceId, t.lastMessageAt)],
+);
+
+/**
+ * Email addresses nothing may be emailed to: the patient unsubscribed, the
+ * address bounced for good, or they marked an email as spam. Removing the row
+ * (staff, when the patient asks or the address is fixed) allows email again.
+ */
+export const emailSuppressions = pgTable(
+  "email_suppressions",
+  {
+    id: serial("id").primaryKey(),
+    practiceId: integer("practice_id").notNull().references(() => practices.id),
+    email: text("email").notNull(), // lowercased
+    reason: text("reason", { enum: ["unsubscribe", "bounce", "complaint", "manual"] }).notNull(),
+    detail: text("detail"), // the provider's bounce message, etc.
+    communicationId: integer("communication_id").references((): AnyPgColumn => communications.id),
+    consentOffPatientIds: jsonb("consent_off_patient_ids").$type<number[]>().notNull().default([]), // whose "email OK" this turned off (removing it turns them back on)
+    createdBy: integer("created_by").references((): AnyPgColumn => users.id),
+    createdAt: createdAt(),
+  },
+  (t) => [uniqueIndex("email_suppressions_email").on(t.practiceId, t.email)],
 );
 
 /**
@@ -758,6 +791,7 @@ export const communications = pgTable(
     transport: text("transport"), // which sender handled it, e.g. "dev-outbox"
     error: text("error"),
     tokenHash: text("token_hash"),
+    unsubscribeHash: text("unsubscribe_hash"), // emails: the one-click unsubscribe link's token
     respondedAt: timestamp("responded_at", { withTimezone: true }),
     createdBy: integer("created_by").references(() => users.id),
     createdAt: createdAt(),
@@ -769,6 +803,7 @@ export const communications = pgTable(
     index("communications_practice_at").on(t.practiceId, t.createdAt),
     uniqueIndex("communications_token").on(t.tokenHash),
     uniqueIndex("communications_external").on(t.externalId),
+    uniqueIndex("communications_unsubscribe").on(t.unsubscribeHash),
     index("communications_conversation").on(t.conversationId, t.createdAt),
   ],
 );

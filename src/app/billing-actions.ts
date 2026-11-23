@@ -11,6 +11,10 @@ import { addDays, formatDate, isISODate } from "@/lib/dates";
 import { money, parseMoney } from "@/lib/money";
 import { assertOpen, audit, requirePermission, type Ctx } from "@/lib/session";
 import { computeStatement } from "@/server/billing";
+import { publicBaseUrl } from "@/server/recall";
+import { findSuppression } from "@/db/email";
+import { emailStatement } from "@/db/estatements";
+import { emailBlocker } from "@/lib/email";
 
 /*
  * Billing office: receiving payments (split across the family), voiding them,
@@ -18,7 +22,7 @@ import { computeStatement } from "@/server/billing";
  * Same rules as everywhere: tenant check, validate, mutate, audit, refresh.
  */
 
-export type BillingResult = { ok: true; id?: number; batch?: string; count?: number } | { ok: false; error: string };
+export type BillingResult = { ok: true; id?: number; batch?: string; count?: number; emailed?: number; notEmailed?: string[] } | { ok: false; error: string };
 
 const id = z.coerce.number().int().positive();
 const isoDate = z.string().refine(isISODate, "Enter a valid date");
@@ -346,22 +350,59 @@ export async function generateStatement(guarantorId: number): Promise<BillingRes
   }
 }
 
-/** Statement run: one batch, printed together. */
+/** Email a statement now: a new one for the account (from the ledger), or a saved one again (statementId). */
+export async function emailStatementNow(input: { guarantorId?: number; statementId?: number }): Promise<BillingResult> {
+  try {
+    const ctx = await requirePermission("ledger.post");
+    let sid: number;
+    if (input.statementId) {
+      const [st] = await ctx.db.select({ id: s.statements.id }).from(s.statements).where(and(eq(s.statements.practiceId, ctx.practiceId), eq(s.statements.id, id.parse(input.statementId))));
+      if (!st) throw new Error("Statement not found");
+      sid = st.id;
+    } else {
+      const g = await ownPatient(ctx, id.parse(input.guarantorId));
+      if ((g.guarantorId ?? g.id) !== g.id) throw new Error("Statements go to the account's guarantor");
+      const blocker = emailBlocker(g, g.email ? await findSuppression(ctx.db, ctx.practiceId, g.email) : null);
+      if (blocker) throw new Error(`Can't email this statement: ${blocker}`);
+      sid = await saveStatement(ctx, g.id, randomUUID(), ctx.practice.statementMessage);
+      await audit(ctx, "create", "statement", sid, { guarantorId: g.id });
+    }
+    const r = await emailStatement(ctx.db, ctx.practice, sid, { userId: ctx.user.id, baseUrl: await publicBaseUrl() });
+    if (!r.ok) throw new Error(r.error);
+    await audit(ctx, "email", "statement", sid, { communicationId: r.communicationId });
+    refresh();
+    return { ok: true, id: sid };
+  } catch (e) {
+    return fail(e);
+  }
+}
+
+/** Statement run: one batch. Accounts that chose emailed statements get an email; the rest are printed together. */
 export async function runStatements(input: { guarantorIds: number[]; message?: string }): Promise<BillingResult> {
   try {
     const ctx = await requirePermission("ledger.post");
     const ids = [...new Set(z.array(id).min(1, "Pick at least one account").max(2000).parse(input.guarantorIds))];
     const message = z.string().trim().max(500).optional().parse(input.message) || null;
     const owned = await ctx.db
-      .select({ id: s.patients.id })
+      .select({ id: s.patients.id, statementByEmail: s.patients.statementByEmail, name: sql<string>`${s.patients.firstName} || ' ' || ${s.patients.lastName}` })
       .from(s.patients)
       .where(and(eq(s.patients.practiceId, ctx.practiceId), inArray(s.patients.id, ids)));
     if (owned.length !== ids.length) throw new Error("Some accounts were not found");
     const batch = randomUUID();
-    for (const g of ids) await saveStatement(ctx, g, batch, message);
-    await audit(ctx, "run", "statements", null, { batch, count: ids.length });
+    const byId = new Map(owned.map((o) => [o.id, o]));
+    const baseUrl = await publicBaseUrl();
+    let emailed = 0;
+    const notEmailed: string[] = [];
+    for (const g of ids) {
+      const sid = await saveStatement(ctx, g, batch, message);
+      if (!byId.get(g)!.statementByEmail) continue;
+      const r = await emailStatement(ctx.db, ctx.practice, sid, { userId: ctx.user.id, baseUrl });
+      if (r.ok) emailed++;
+      else notEmailed.push(`${byId.get(g)!.name}: ${r.error.replace(/^Can't email .*?'s statement: /, "")}`);
+    }
+    await audit(ctx, "run", "statements", null, { batch, count: ids.length, emailed, notEmailed: notEmailed.length });
     refresh();
-    return { ok: true, batch, count: ids.length };
+    return { ok: true, batch, count: ids.length, emailed, notEmailed };
   } catch (e) {
     return fail(e);
   }

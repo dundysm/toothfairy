@@ -2,6 +2,7 @@ import { and, asc, desc, eq, gte, inArray, isNull, lt, lte, sql } from "drizzle-
 import { alias } from "drizzle-orm/pg-core";
 import { schema as s } from "@/db";
 import { ageAccount } from "@/lib/aging";
+import { emailBlocker, normalEmail } from "@/lib/email";
 import { buildStatement } from "@/lib/statement";
 import type { Ctx } from "@/lib/session";
 
@@ -174,6 +175,10 @@ export type StatementCandidate = {
   amountDueCents: number;
   over90Cents: number;
   lastStatement: string | null;
+  /** how a statement run sends it: email when the account chose emailed statements and can get email */
+  delivery: "email" | "print";
+  /** chose email but it will be printed: why */
+  emailNote: string | null;
 };
 
 /** Accounts that owe money, with what a statement would ask for. */
@@ -186,7 +191,7 @@ export async function statementCandidates(ctx: Ctx): Promise<StatementCandidate[
     .having(sql`sum(${s.ledgerEntries.amountCents}) > 0`);
   if (!balances.length) return [];
   const ids = balances.map((b) => b.guarantorId);
-  const [people, pending, last, entries] = await Promise.all([
+  const [people, pending, last, entries, blocked] = await Promise.all([
     ctx.db.select().from(s.patients).where(and(eq(s.patients.practiceId, ctx.practiceId), inArray(s.patients.id, ids))),
     pendingInsuranceByGuarantor(ctx, ids),
     lastStatementDates(ctx, ids),
@@ -194,7 +199,9 @@ export async function statementCandidates(ctx: Ctx): Promise<StatementCandidate[
       .select({ guarantorId: s.ledgerEntries.guarantorId, amountCents: s.ledgerEntries.amountCents, postedOn: s.ledgerEntries.postedOn })
       .from(s.ledgerEntries)
       .where(and(eq(s.ledgerEntries.practiceId, ctx.practiceId), inArray(s.ledgerEntries.guarantorId, ids))),
+    ctx.db.select({ email: s.emailSuppressions.email, reason: s.emailSuppressions.reason }).from(s.emailSuppressions).where(eq(s.emailSuppressions.practiceId, ctx.practiceId)),
   ]);
+  const suppressed = new Map(blocked.map((b) => [b.email, b]));
   const byG = new Map<number, typeof entries>();
   for (const e of entries) byG.set(e.guarantorId, [...(byG.get(e.guarantorId) ?? []), e]);
   const byId = new Map(people.map((p) => [p.id, p]));
@@ -202,7 +209,10 @@ export async function statementCandidates(ctx: Ctx): Promise<StatementCandidate[
     .map((b) => {
       const p = byId.get(b.guarantorId)!;
       const pend = pending.get(b.guarantorId) ?? 0;
+      const blocker = p.statementByEmail ? emailBlocker(p, p.email ? (suppressed.get(normalEmail(p.email)) ?? null) : null) : null;
       return {
+        delivery: p.statementByEmail && !blocker ? ("email" as const) : ("print" as const),
+        emailNote: blocker,
         guarantorId: b.guarantorId,
         name: `${p.lastName}, ${p.firstName}`,
         chartNo: p.chartNo,
@@ -237,6 +247,8 @@ export async function recentStatementBatches(ctx: Ctx, limit = 12) {
       totalDue: sql<number>`sum(${s.statements.amountDueCents})::int`,
       by: sql<string>`max(${s.users.name})`,
       firstId: sql<number>`min(${s.statements.id})::int`,
+      emailed: sql<number>`count(*) filter (where ${s.statements.method} = 'email')::int`,
+      viewed: sql<number>`count(${s.statements.viewedAt})::int`,
     })
     .from(s.statements)
     .leftJoin(s.users, eq(s.users.id, s.statements.createdBy))
@@ -248,7 +260,15 @@ export async function recentStatementBatches(ctx: Ctx, limit = 12) {
 
 export function guarantorStatements(ctx: Ctx, guarantorId: number) {
   return ctx.db
-    .select({ id: s.statements.id, statementDate: s.statements.statementDate, amountDueCents: s.statements.amountDueCents, balanceCents: s.statements.balanceCents })
+    .select({
+      id: s.statements.id,
+      statementDate: s.statements.statementDate,
+      amountDueCents: s.statements.amountDueCents,
+      balanceCents: s.statements.balanceCents,
+      method: s.statements.method,
+      emailedTo: s.statements.emailedTo,
+      viewedAt: sql<string | null>`${s.statements.viewedAt}::text`,
+    })
     .from(s.statements)
     .where(and(eq(s.statements.practiceId, ctx.practiceId), eq(s.statements.guarantorId, guarantorId)))
     .orderBy(desc(s.statements.id))

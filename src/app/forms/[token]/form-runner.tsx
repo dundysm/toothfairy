@@ -1,42 +1,14 @@
 "use client";
 
-import { useRouter } from "next/navigation";
 import { useRef, useState, useTransition } from "react";
 import { confirmBirthDate, sendForm } from "../actions";
 import { SignaturePad, type SignaturePadHandle } from "@/components/signature-pad";
 import { BirthDateInput } from "@/components/birth-date-input";
+import { BirthDateGate as Gate } from "@/components/birth-date-gate";
 import type { FormAnswers, FormField } from "@/lib/forms";
 
 export function BirthDateGate({ token, practice }: { token: string; practice: string }) {
-  const router = useRouter();
-  const [dob, setDob] = useState("");
-  const [error, setError] = useState<string | null>(null);
-  const [pending, start] = useTransition();
-  return (
-    <main className="mx-auto max-w-sm px-4 pt-16">
-      <div className="card p-6">
-        <p className="text-xs font-medium tracking-wide text-muted uppercase">{practice}</p>
-        <h1 className="mt-2 text-[19px] font-semibold">Your forms</h1>
-        <p className="mt-1 text-[14px] text-muted">To keep your information private, please confirm your date of birth.</p>
-        <form
-          className="mt-4"
-          onSubmit={(e) => {
-            e.preventDefault();
-            start(async () => {
-              const r = await confirmBirthDate(token, dob);
-              if (r.ok) router.refresh();
-              else setError(r.error ?? "That didn't work");
-            });
-          }}
-        >
-          <label className="label" htmlFor="dob">Date of birth</label>
-          <BirthDateInput id="dob" value={dob} onChange={setDob} />
-          {error && <p className="mt-2 text-[13px] text-danger" role="alert">{error}</p>}
-          <button className="btn btn-primary mt-4 w-full py-2.5 text-[15px]" disabled={pending || !dob}>{pending ? "Checking…" : "Continue"}</button>
-        </form>
-      </div>
-    </main>
-  );
+  return <Gate practice={practice} title="Your forms" confirm={(dob) => confirmBirthDate(token, dob)} />;
 }
 
 type RunnerForm = { id: number; name: string; description: string | null; fields: FormField[]; requiresSignature: boolean; done: boolean; initial: FormAnswers };

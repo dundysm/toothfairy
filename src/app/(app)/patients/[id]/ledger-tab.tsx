@@ -3,7 +3,7 @@
 import Link from "next/link";
 import { useActionState, useEffect, useMemo, useRef, useState, useTransition } from "react";
 import { reverseLedgerEntry } from "@/app/actions";
-import { generateStatement, postAdjustment, receivePayment, refundCredit, voidPayment, type BillingResult } from "@/app/billing-actions";
+import { emailStatementNow, generateStatement, postAdjustment, receivePayment, refundCredit, voidPayment, type BillingResult } from "@/app/billing-actions";
 import type { AgingBuckets } from "@/lib/aging";
 import { allocatePayment, type MemberDebt } from "@/lib/allocate";
 import { formatDate } from "@/lib/dates";
@@ -45,14 +45,16 @@ export function LedgerTab(props: {
   entries: Entry[];
   aging: AgingBuckets;
   pendingInsuranceCents: number;
-  statements: { id: number; statementDate: string; amountDueCents: number }[];
+  statements: { id: number; statementDate: string; amountDueCents: number; method: string; emailedTo: string | null; viewedAt: string | null }[];
+  /** why statements can't be emailed to the guarantor (null = they can) */
+  emailBlock: string | null;
   closedThrough: string | null;
   today: string;
   guarantorName: string;
   canPost: boolean;
   canReverse: boolean;
 }) {
-  const { patientId, guarantorId, family, members, entries, aging, pendingInsuranceCents, statements, closedThrough, today, guarantorName, canPost, canReverse } = props;
+  const { patientId, guarantorId, family, members, entries, aging, pendingInsuranceCents, statements, emailBlock, closedThrough, today, guarantorName, canPost, canReverse } = props;
   const credit = aging.balance < 0 ? -aging.balance : 0;
   const [mode, setMode] = useState<"payment" | "adjustment" | "refund">("payment");
   const [onlyThis, setOnlyThis] = useState(false);
@@ -87,6 +89,15 @@ export function LedgerTab(props: {
       if (!r.ok) return setError(r.error);
       setError(null);
       window.open(`/billing/statements/print?id=${r.id}`, "_blank");
+    });
+  }
+
+  const [notice, setNotice] = useState<string | null>(null);
+  function emailIt() {
+    start(async () => {
+      const r = await emailStatementNow({ guarantorId });
+      setError(r.ok ? null : r.error);
+      setNotice(r.ok ? "Statement emailed" : null);
     });
   }
 
@@ -126,7 +137,7 @@ export function LedgerTab(props: {
             <div className="text-[13px] font-medium">Account of {guarantorName}</div>
             <span className="text-xs text-muted">
               {lastStatement ? (
-                <>Last statement <Link className="underline" href={`/billing/statements/print?id=${lastStatement.id}`} target="_blank">{formatDate(lastStatement.statementDate)}</Link> ({money(lastStatement.amountDueCents)} due)</>
+                <>Last statement <Link className="underline" href={`/billing/statements/print?id=${lastStatement.id}`} target="_blank">{formatDate(lastStatement.statementDate)}</Link> ({money(lastStatement.amountDueCents)} due){lastStatement.method === "email" && <> · emailed{lastStatement.viewedAt ? `, opened ${formatDate(lastStatement.viewedAt.slice(0, 10))}` : ", not opened yet"}</>}</>
               ) : (
                 "No statements yet"
               )}
@@ -134,6 +145,12 @@ export function LedgerTab(props: {
             {canPost && aging.balance > 0 && (
               <button className="btn btn-sm" disabled={pending} onClick={statement}>Print statement</button>
             )}
+            {canPost && aging.balance > 0 && (
+              <button className="btn btn-sm" disabled={pending || !!emailBlock} title={emailBlock ? `Can't email: ${emailBlock}` : "Email a link to the statement (opened with the account holder's date of birth)"} onClick={emailIt}>
+                Email statement
+              </button>
+            )}
+            {notice && <span className="text-xs text-accent">{notice}</span>}
             <label className="ml-auto flex items-center gap-1.5 text-xs text-muted">
               <input type="checkbox" checked={onlyThis} onChange={(e) => setOnlyThis(e.target.checked)} />
               This patient only

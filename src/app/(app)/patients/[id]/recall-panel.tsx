@@ -28,7 +28,7 @@ export type CommRow = {
 };
 
 const CHANNEL: Record<string, string> = { sms: "Text", email: "Email", phone: "Call", letter: "Letter", in_person: "In person" };
-const PURPOSE: Record<string, string> = { appointment_reminder: "Appointment reminder", recall_reminder: "Recall reminder", confirmation: "Confirmed appointment", manual: "Contact", treatment_followup: "Treatment follow-up", asap_offer: "Earlier-time offer", patient_text: "Patient text", auto_reply: "Automatic reply" };
+const PURPOSE: Record<string, string> = { appointment_reminder: "Appointment reminder", recall_reminder: "Recall reminder", confirmation: "Confirmed appointment", manual: "Contact", treatment_followup: "Treatment follow-up", asap_offer: "Earlier-time offer", patient_text: "Patient text", auto_reply: "Automatic reply", statement: "Statement" };
 
 export function RecallPanel(props: {
   patient: ContactPatient;
@@ -164,6 +164,7 @@ export function RecallPanel(props: {
                   <span className="text-muted">{c.ruleName ? ` · automatic: ${c.ruleName}` : c.byName ? ` · ${c.byName}` : ""}</span>
                 </div>
                 {c.subject && <div className="text-[12px] font-medium">{c.subject}</div>}
+                {c.channel === "email" && c.direction === "out" && c.body && <Link className="text-[11px] text-accent underline" href={`/messages/email/${c.id}`}>View the email</Link>}
                 {c.body && <p className="text-[12px] whitespace-pre-wrap text-muted">{c.body}</p>}
               </div>
               <div className="shrink-0 text-right text-[11px]">

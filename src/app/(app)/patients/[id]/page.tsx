@@ -24,6 +24,8 @@ import { InsurancePanel } from "./insurance-panel";
 import { ClaimsTab } from "./claims-tab";
 import { getUnbilled, listClaims } from "@/server/claims";
 import { guarantorStatements, pendingInsuranceByGuarantor } from "@/server/billing";
+import { findSuppression } from "@/db/email";
+import { emailBlocker, SUPPRESSION_LABEL } from "@/lib/email";
 import { openChargesByPatient } from "@/lib/allocate";
 import { listNotes, listPerioExams, listTemplates, proceduresOn } from "@/server/clinical";
 import { PerioTab } from "./perio-tab";
@@ -273,6 +275,7 @@ async function PatientView({ params, searchParams }: Pick<Props, "params" | "sea
             aging={ledger.aging}
             pendingInsuranceCents={(await pendingInsuranceByGuarantor(ctx, [guarantorId])).get(guarantorId) ?? 0}
             statements={await guarantorStatements(ctx, guarantorId)}
+            emailBlock={emailBlocker(guarantor, guarantor.email ? await findSuppression(ctx.db, ctx.practiceId, guarantor.email) : null)}
             closedThrough={ctx.practice.closedThrough}
             today={ctx.today}
             guarantorName={`${guarantor.firstName} ${guarantor.lastName}`}
@@ -414,6 +417,7 @@ async function PatientView({ params, searchParams }: Pick<Props, "params" | "sea
             action={updatePatient}
             providers={providers.map((p) => ({ id: p.id, label: `${p.abbr} · ${p.firstName} ${p.lastName}` }))}
             patient={patient}
+            emailBlocked={await emailBlockNote(ctx, patient.email)}
             submitLabel="Save changes"
             readOnly={!canEditPatients}
           />
@@ -421,6 +425,14 @@ async function PatientView({ params, searchParams }: Pick<Props, "params" | "sea
       </div>
     </div>
   );
+}
+
+/** "This address unsubscribed on …" for Patient info, so staff know why ticking Email OK won't be enough. */
+async function emailBlockNote(ctx: Awaited<ReturnType<typeof getContext>>, email: string | null) {
+  const sup = email ? await findSuppression(ctx.db, ctx.practiceId, email) : null;
+  if (!sup) return null;
+  const on = sup.createdAt.toLocaleDateString("en-US", { timeZone: ctx.practice.timezone, month: "short", day: "numeric", year: "numeric" });
+  return `${sup.email} ${SUPPRESSION_LABEL[sup.reason]} on ${on}, so nothing is emailed to it. If the patient asks for email again (or the address was wrong and is now fixed), remove it from the blocked list in Practice settings → Email.`;
 }
 
 async function AppointmentsTab({ ctx, patientId }: { ctx: Awaited<ReturnType<typeof getContext>>; patientId: number }) {

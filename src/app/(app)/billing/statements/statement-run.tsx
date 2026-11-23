@@ -15,6 +15,7 @@ export function StatementRun({ candidates, today, defaultMessage, dueDays }: { c
   const [message, setMessage] = useState(defaultMessage);
   const [excluded, setExcluded] = useState<Set<number>>(new Set());
   const [error, setError] = useState<string | null>(null);
+  const [done, setDone] = useState<{ emailed: number; notEmailed: string[] } | null>(null);
   const [pending, start] = useTransition();
 
   const min = parseMoney(minDue) ?? 0;
@@ -32,14 +33,20 @@ export function StatementRun({ candidates, today, defaultMessage, dueDays }: { c
   );
   const picked = eligible.filter((c) => !excluded.has(c.guarantorId));
   const total = picked.reduce((a, c) => a + c.amountDueCents, 0);
-  const noAddress = picked.filter((c) => !c.hasAddress).length;
+  const toEmail = picked.filter((c) => c.delivery === "email").length;
+  const noAddress = picked.filter((c) => !c.hasAddress && c.delivery === "print").length;
 
   function run() {
     start(async () => {
       const r = await runStatements({ guarantorIds: picked.map((c) => c.guarantorId), message });
       if (!r.ok) return setError(r.error);
       setError(null);
-      router.push(`/billing/statements/print?batch=${r.batch}`);
+      const printed = (r.count ?? 0) - (r.emailed ?? 0);
+      if (printed > 0) router.push(`/billing/statements/print?batch=${r.batch}`);
+      else {
+        setDone({ emailed: r.emailed ?? 0, notEmailed: r.notEmailed ?? [] });
+        router.refresh();
+      }
     });
   }
 
@@ -66,9 +73,16 @@ export function StatementRun({ candidates, today, defaultMessage, dueDays }: { c
             {pending ? "Generating…" : `Generate ${picked.length} statement${picked.length === 1 ? "" : "s"}`}
           </button>
           <span className="text-[11px] text-muted">{money(total)} due · payment due in {dueDays} days</span>
+          {picked.length > 0 && <span className="text-[11px] text-muted">{toEmail ? `${toEmail} by email · ` : ""}{picked.length - toEmail} to print</span>}
         </div>
       </div>
       {error && <p className="px-4 pt-2 text-[13px] text-danger">{error}</p>}
+      {done && (
+        <div className="px-4 pt-2 text-[13px]" role="status">
+          <p className="text-accent">Emailed {done.emailed} statement{done.emailed === 1 ? "" : "s"}. Nothing to print.</p>
+          {done.notEmailed.map((n) => <p key={n} className="text-warn">{n}</p>)}
+        </div>
+      )}
       {noAddress > 0 && <p className="px-4 pt-2 text-[12px] text-warn">{noAddress} account{noAddress === 1 ? " has" : "s have"} no complete mailing address — those statements will print without one.</p>}
       <table className="table">
         <thead>
@@ -81,6 +95,7 @@ export function StatementRun({ candidates, today, defaultMessage, dueDays }: { c
             <th className="text-right">Amount due</th>
             <th className="text-right">90+</th>
             <th>Last statement</th>
+            <th>Send by</th>
           </tr>
         </thead>
         <tbody>
@@ -109,10 +124,14 @@ export function StatementRun({ candidates, today, defaultMessage, dueDays }: { c
               <td className="text-right font-medium tabular-nums">{money(c.amountDueCents)}</td>
               <td className={`text-right tabular-nums ${c.over90Cents ? "text-danger" : "text-muted"}`}>{c.over90Cents ? money(c.over90Cents) : ""}</td>
               <td className="text-xs">{c.lastStatement ? formatDate(c.lastStatement) : "Never"}</td>
+              <td className="text-xs">
+                {c.delivery === "email" ? <span className="chip bg-accent-soft text-accent">Email</span> : "Mail"}
+                {c.emailNote && <span className="ml-1 text-warn" title="This account chose emailed statements">({c.emailNote})</span>}
+              </td>
             </tr>
           ))}
           {!eligible.length && (
-            <tr><td colSpan={8} className="py-6 text-center text-muted">No accounts match. {candidates.length} account{candidates.length === 1 ? " has" : "s have"} a balance.</td></tr>
+            <tr><td colSpan={9} className="py-6 text-center text-muted">No accounts match. {candidates.length} account{candidates.length === 1 ? " has" : "s have"} a balance.</td></tr>
           )}
         </tbody>
       </table>
