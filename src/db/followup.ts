@@ -25,6 +25,12 @@ const scheduledAppt = (today: string) => sql<number | null>`(
 
 // ---------------------------------------------------------------- planned treatment
 
+function parseLab(v: string | null) {
+  if (!v) return null;
+  const [id, status, due] = v.split("|");
+  return { id: Number(id), status, dueOn: due || null };
+}
+
 export type PlannedItem = {
   id: number;
   code: string;
@@ -44,7 +50,16 @@ export type PlannedItem = {
   scheduledApptId: number | null;
   scheduledDate: string | null;
   scheduledStart: number | null;
+  /** The open lab case it is on, if any: "created" (not sent) | "sent" | "received". */
+  lab: { id: number; status: string; dueOn: string | null } | null;
 };
+
+/** Newest open lab case for a chart entry, as "id|status|due". */
+const openLabCase = sql<string | null>`(
+  select lc.id || '|' || lc.status || '|' || coalesce(lc.due_on::text, '') from ${s.labCaseItems} li join ${s.labCases} lc on lc.id = li.lab_case_id
+  where li.chart_entry_id = ${s.chartEntries.id} and lc.status in ('created','sent','received')
+  order by lc.id desc limit 1
+)`;
 
 /** One patient's planned procedures, with the appointment each is booked on (if any). Rejected plans left out. */
 export async function plannedFor(db: AnyDb, practiceId: number, patientId: number, today: string): Promise<PlannedItem[]> {
@@ -66,6 +81,7 @@ export async function plannedFor(db: AnyDb, practiceId: number, patientId: numbe
       providerId: s.chartEntries.providerId,
       createdAt: s.chartEntries.createdAt,
       scheduledApptId: scheduledAppt(today),
+      labCase: openLabCase,
     })
     .from(s.chartEntries)
     .innerJoin(s.procedureCodes, eq(s.procedureCodes.id, s.chartEntries.procedureCodeId))
@@ -75,7 +91,7 @@ export async function plannedFor(db: AnyDb, practiceId: number, patientId: numbe
   const apptIds = [...new Set(rows.map((r) => r.scheduledApptId).filter((x): x is number => x != null))];
   const appts = apptIds.length ? await db.select({ id: s.appointments.id, date: s.appointments.date, startMin: s.appointments.startMin }).from(s.appointments).where(inArray(s.appointments.id, apptIds)) : [];
   const byId = new Map(appts.map((a) => [a.id, a]));
-  return rows.map((r) => ({ ...r, scheduledDate: r.scheduledApptId ? (byId.get(r.scheduledApptId)?.date ?? null) : null, scheduledStart: r.scheduledApptId ? (byId.get(r.scheduledApptId)?.startMin ?? null) : null }));
+  return rows.map(({ labCase, ...r }) => ({ ...r, lab: parseLab(labCase), scheduledDate: r.scheduledApptId ? (byId.get(r.scheduledApptId)?.date ?? null) : null, scheduledStart: r.scheduledApptId ? (byId.get(r.scheduledApptId)?.startMin ?? null) : null }));
 }
 
 /**

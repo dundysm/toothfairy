@@ -12,7 +12,7 @@ import { decideOnlineBooking } from "@/app/booking-actions";
 import type { BookingSummary } from "@/server/booking";
 import { bookedConflict, cleanHours, DEFAULT_HOURS, dayOfWeek, workingOn, type ProviderAvail, type WeekHours } from "@/lib/availability";
 import { WeekGrid } from "./week-grid";
-import { AsapSection, VisitTreatment, type VisitProc } from "./visit-extras";
+import { AsapSection, LabBadge, LabSection, VisitTreatment, type VisitLabCase, type VisitProc } from "./visit-extras";
 import { FillOpeningDialog } from "@/components/fill-opening";
 import { reassignAppointment } from "@/app/schedule-actions";
 
@@ -41,6 +41,7 @@ export function ScheduleBoard(props: {
   toReview: number;
   procedures: VisitProc[];
   asapCount: number;
+  labCases: Record<number, VisitLabCase[]>;
   initialSelectedId: number | null;
   canChart: boolean;
   practice: { name: string; phone: string };
@@ -254,6 +255,7 @@ export function ScheduleBoard(props: {
               dragId={dragId}
               canEdit={canEdit}
               conflict={conflict}
+              labCases={props.labCases}
               onSelect={setSelectedId}
               onDragStart={setDragId}
               onDrop={(d, m) => {
@@ -318,6 +320,7 @@ export function ScheduleBoard(props: {
                             {conflict(a) && <span className="text-warn" title={conflict(a)!}>⚠</span>}
                             {a.medicalAlerts && <span className="text-danger" title={a.medicalAlerts}>⚕</span>}
                             {a.asap && <span className="shrink-0 rounded bg-accent px-1 text-[9px] font-semibold text-white" title="On the ASAP list: would take an earlier time">ASAP</span>}
+                            <LabBadge cases={props.labCases[a.id]} />
                             <span className={`truncate ${a.status === "broken" ? "line-through" : ""}`}>{a.patientName}</span>
                             {a.source === "online" && <span className={`ml-auto shrink-0 rounded px-1 text-[9px] font-semibold ${a.pendingApproval ? "bg-warn text-white" : "bg-accent-soft text-accent"}`} title={a.pendingApproval ? "Online request: waiting for approval" : "Booked online"}>{a.pendingApproval ? "REQUEST" : "ONLINE"}</span>}
                           </div>
@@ -423,6 +426,7 @@ export function ScheduleBoard(props: {
               </div>
             </div>
             <VisitTreatment key={`tx-${selected.id}`} appt={selected} procs={procsByAppt.get(selected.id) ?? []} canEdit={canEdit} canChart={props.canChart} today={today} onError={setError} />
+            <LabSection cases={props.labCases[selected.id]} patientId={selected.patientId} canEdit={canEdit} />
             <AsapSection key={`asap-${selected.id}`} appt={selected} canEdit={canEdit} onError={setError} onFindEarlier={() => router.push(`/recall/asap?earlier=${selected.id}`)} />
             {online[selected.id] && <OnlinePanel b={online[selected.id]} pending={selected.pendingApproval} canEdit={canEdit} onError={setError} />}
             <div className="mt-4">

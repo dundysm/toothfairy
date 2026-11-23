@@ -1,5 +1,6 @@
 "use client";
 
+import Link from "next/link";
 import { useState, useTransition } from "react";
 import { completeChartEntries } from "@/app/actions";
 import { plannedTreatment, setAsap, setVisitTreatment } from "@/app/followup-actions";
@@ -15,6 +16,18 @@ const TIMES: number[] = [];
 for (let m = 7 * 60; m <= 20 * 60; m += 30) TIMES.push(m);
 
 // ---------------------------------------------------------------- planned treatment checklist
+
+const labNote = (l: NonNullable<PlannedItem["lab"]>) =>
+  l.status === "received" ? "lab: back" : l.status === "sent" ? `lab: due ${l.dueOn ? formatDate(l.dueOn, { month: "short", day: "numeric", year: undefined }) : "?"}` : "lab: not sent";
+
+/** Picked procedures whose lab work won't be in the office by this date. */
+export function labNotBack(items: PlannedItem[], date: string): string | null {
+  const late = items.filter((i) => i.lab && i.lab.status !== "received" && (i.lab.status === "created" || !i.lab.dueOn || i.lab.dueOn >= date));
+  if (!late.length) return null;
+  return late
+    .map((i) => `${reasonFor([i])} ${i.lab!.status === "created" ? "hasn't gone to the lab yet" : i.lab!.dueOn ? (i.lab!.dueOn === date ? "is due back from the lab that same day" : `isn't due back from the lab until ${formatDate(i.lab!.dueOn, { weekday: "short", month: "short", day: "numeric", year: undefined })}`) : "is at the lab with no due date"}`)
+    .join("; ");
+}
 
 /** Pick planned procedures for a visit. Ones booked on another visit are shown but can't be picked. */
 export function PlannedChecklist({ items, selected, onChange, appointmentId }: { items: PlannedItem[]; selected: number[]; onChange: (ids: number[]) => void; appointmentId?: number | null }) {
@@ -33,6 +46,7 @@ export function PlannedChecklist({ items, selected, onChange, appointmentId }: {
               <span className="min-w-0 flex-1 truncate">
                 {reasonFor([i])} <span className="text-muted">· {i.code}</span>
               </span>
+              {i.lab && <span className={i.lab.status === "received" ? "text-accent" : "text-muted"} title={`Lab case #${i.lab.id}`}>{labNote(i.lab)}</span>}
               <span className="text-muted">{elsewhere ? `booked ${formatDate(i.scheduledDate, { month: "short", day: "numeric", year: undefined })}` : `${i.minutes} min · ${money(i.feeCents)}`}</span>
             </label>
           </li>
@@ -173,6 +187,51 @@ export function AsapSection({ appt, canEdit, onError, onFindEarlier }: { appt: {
           </button>
         )
       )}
+    </div>
+  );
+}
+
+// ---------------------------------------------------------------- lab cases
+
+export type VisitLabCase = { id: number; status: string; description: string; labName: string; dueOn: string | null; alert: { level: "danger" | "warn" | "ok" | "info"; text: string } | null };
+
+/** The little LAB tag on an appointment: red if a case won't be back in time, green once it's in the office. */
+export function LabBadge({ cases, small }: { cases: VisitLabCase[] | undefined; small?: boolean }) {
+  if (!cases?.length) return null;
+  const bad = cases.some((c) => c.alert?.level === "danger");
+  const warn = cases.some((c) => c.alert?.level === "warn");
+  const ready = cases.every((c) => c.status === "received" || c.status === "seated");
+  const cls = bad ? "bg-danger text-white" : warn ? "bg-warn text-white" : ready ? "bg-accent-soft text-accent" : "bg-line text-ink";
+  const title = cases.map((c) => `${c.description} (${c.labName}): ${c.alert?.text ?? c.status}`).join("\n");
+  return <span className={`shrink-0 rounded font-semibold ${small ? "px-0.5 text-[8.5px]" : "px-1 text-[9px]"} ${cls}`} title={title}>LAB</span>;
+}
+
+const LAB_LABEL: Record<string, string> = { created: "Not sent", sent: "At the lab", received: "Back in office", seated: "Seated", cancelled: "Cancelled" };
+const LAB_ALERT_CLS = { danger: "text-danger", warn: "text-warn", ok: "text-accent", info: "text-muted" } as const;
+
+export function LabSection({ cases, patientId, canEdit }: { cases: VisitLabCase[] | undefined; patientId: number; canEdit: boolean }) {
+  if (!cases?.length) {
+    return canEdit ? (
+      <div className="mt-3 text-[12px]">
+        <Link className="text-accent underline" href={`/patients/${patientId}?tab=lab`}>Lab case for this visit?</Link>
+      </div>
+    ) : null;
+  }
+  return (
+    <div className="mt-4">
+      <div className="label">Lab</div>
+      <ul className="space-y-1.5 text-[12.5px]">
+        {cases.map((c) => (
+          <li key={c.id} className="rounded-md border border-line px-2 py-1.5">
+            <div className="flex gap-2">
+              <Link className="flex-1 font-medium hover:underline" href={`/lab-cases/${c.id}`}>{c.description}</Link>
+              <span className="text-muted">{LAB_LABEL[c.status] ?? c.status}</span>
+            </div>
+            <div className="text-[11.5px] text-muted">{c.labName}</div>
+            {c.alert && <div className={`text-[11.5px] ${LAB_ALERT_CLS[c.alert.level]}`}>{c.alert.text}</div>}
+          </li>
+        ))}
+      </ul>
     </div>
   );
 }

@@ -70,6 +70,18 @@ Colours are the `--brand-*` and `--nav-*` tokens in `src/app/globals.css`.
   shows who on the list fits (their provider first, longest wait next); text
   the offer or move them in one click. Each ASAP patient also gets a list of
   earlier open times.
+- **Lab cases** — labs with their turnaround in working days (longer or
+  shorter per procedure code, closed dates skipped) and cases written up for a
+  patient's planned procedures with the prescription (material, shade,
+  what's enclosed, instructions). A case moves not sent → at the lab → back
+  in office → seated; each step is dated and kept in the case history, and a
+  remake carries the procedures and prescription to a new case. The list puts
+  what needs doing first: not sent in time for the seat visit, overdue,
+  due back after the seat visit, back with no seat visit booked. The seat visit
+  is the one picked on the case or the visit its procedures are booked on;
+  the schedule shows a LAB tag (red when it won't be back in time) and booking
+  warns when picked treatment is still at the lab. Completing a case's last
+  procedure marks it seated. Printable lab slip; lab fees by lab for the year.
 - **Patients** — search by name, phone, chart #, DOB; create / edit; families
   with a guarantor who owns the account; medical alerts and allergies shown in
   red/orange everywhere.

@@ -37,6 +37,8 @@ import { patientImaging } from "@/server/imaging";
 import { ImagingTab } from "./imaging-tab";
 import { lastMedicalHistory, patientForms } from "@/server/forms";
 import { FormsTab } from "./forms-tab";
+import { LabTab } from "./lab-tab";
+import { closedDates, labCaseRows, listLabs } from "@/db/lab";
 
 const TABS = [
   { key: "chart", label: "Chart" },
@@ -44,6 +46,7 @@ const TABS = [
   { key: "imaging", label: "Imaging" },
   { key: "notes", label: "Clinical notes" },
   { key: "plans", label: "Treatment plans" },
+  { key: "lab", label: "Lab cases" },
   { key: "ledger", label: "Ledger" },
   { key: "claims", label: "Claims" },
   { key: "appointments", label: "Appointments & recall" },
@@ -325,6 +328,21 @@ async function PatientView({ params, searchParams }: Pick<Props, "params" | "sea
               year={Number(ctx.today.slice(0, 4))}
             />
           </div>
+        )}
+
+        {tab === "lab" && !ctx.can("schedule.view") && <NoAccess role={ctx.user.role} what="lab cases" />}
+        {tab === "lab" && ctx.can("schedule.view") && (
+          <LabTab
+            key={patient.id}
+            patient={{ id: patient.id, name: `${patient.firstName} ${patient.lastName}` }}
+            rows={await labCaseRows(ctx.db, ctx.practiceId, ctx.today, { patientId: patient.id })}
+            labs={(await listLabs(ctx.db, ctx.practiceId)).map((l) => ({ id: l.id, name: l.name, turnaroundDays: l.turnaroundDays, turnarounds: l.turnarounds, active: l.active }))}
+            dentists={providers.filter((p) => p.kind === "dentist").map((p) => ({ id: p.id, name: `${p.firstName} ${p.lastName}` }))}
+            defaultProviderId={ctx.user.providerId ?? patient.primaryProviderId}
+            closed={await closedDates(ctx.db, ctx.practiceId)}
+            today={ctx.today}
+            canEdit={ctx.can("schedule.edit")}
+          />
         )}
 
         {tab === "forms" && (

@@ -9,7 +9,7 @@ import type { Prov } from "./schedule-board";
 import { asapFitsAt, plannedTreatment } from "@/app/followup-actions";
 import type { PlannedItem } from "@/db/followup";
 import { minutesFor, reasonFor as procReason } from "@/lib/asap";
-import { PlannedChecklist } from "./visit-extras";
+import { labNotBack, PlannedChecklist } from "./visit-extras";
 
 type Hit = Awaited<ReturnType<typeof findPatients>>[number];
 export type BookPatient = Pick<Hit, "id" | "chartNo" | "firstName" | "lastName" | "birthDate" | "phone">;
@@ -102,6 +102,8 @@ export function BookDialog(props: {
       live = false;
     };
   }, [patient, props.treatmentFirst, slotMin]);
+
+  const labWarn = labNotBack(planned.filter((i) => picked.includes(i.id)), date);
 
   function pick(ids: number[]) {
     setPicked(ids);
@@ -278,6 +280,7 @@ export function BookDialog(props: {
           <div className="mt-3">
             <span className="label">Planned treatment to do at this visit</span>
             <PlannedChecklist items={planned} selected={picked} onChange={pick} />
+            {labWarn && <p className="mt-1.5 rounded-md bg-warn-soft px-2.5 py-1.5 text-[12px] text-warn">⚠ {labWarn}. Book the seat visit after the case is back.</p>}
           </div>
         )}
         <label className="mt-3 flex items-center gap-2 text-[12.5px]">

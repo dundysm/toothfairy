@@ -13,6 +13,8 @@ import { MOUNT_TEMPLATES } from "../lib/mounts";
 import { ensureBookingDefaults } from "./booking";
 import { ensureFormDefaults } from "./forms";
 import { canonical } from "../lib/forms";
+import { addWorkingDays, subtractWorkingDays } from "../lib/lab";
+import { createLabCase, markReceived, markSeated, markSent, remakeCase } from "./lab";
 
 /*
  * Demo practice. Runs once, when the database has no practices.
@@ -406,6 +408,7 @@ export async function seedDemoExtras(db: AnyDb): Promise<void> {
   await seedForms(db, P, todayISO(practice.timezone));
   await seedProviderHours(db, P, todayISO(practice.timezone));
   await seedFollowup(db, P, todayISO(practice.timezone));
+  await seedLabs(db, P, todayISO(practice.timezone));
   // online booking on, with the standard visit types (first time only)
   if (!practice.bookingSlug) {
     await ensureBookingDefaults(db, P);
@@ -795,6 +798,143 @@ async function seedFollowup(db: AnyDb, P: number, today: string) {
   }
   const late = future.filter((a) => a.date >= weekday(3) && a.operatoryId !== hyg.id).sort((a, b) => b.date.localeCompare(a.date))[0];
   if (late) await db.update(s.appointments).set({ asap: true, asapSince: daysAgo(2), asapNote: "Tooth is sore, call anytime" }).where(eq(s.appointments.id, late.id));
+}
+
+// ---------------------------------------------------------------- lab cases demo data
+
+/**
+ * Three labs and a spread of cases: one due back after its seat visit, one
+ * overdue, one back and waiting for a seat visit, one written up but not sent,
+ * one on track, and some seated history (with a remake).
+ */
+async function seedLabs(db: AnyDb, P: number, today: string) {
+  const [already] = await db.select({ id: s.labs.id }).from(s.labs).where(eq(s.labs.practiceId, P)).limit(1);
+  if (already) return;
+  const provs = await db.select().from(s.providers).where(eq(s.providers.practiceId, P));
+  const ops = await db.select().from(s.operatories).where(eq(s.operatories.practiceId, P));
+  const dds1 = provs.find((p) => p.abbr === "DDS1");
+  const hyg = ops.find((o) => o.name === "Hyg 1");
+  const [crown] = await db.select().from(s.procedureCodes).where(and(eq(s.procedureCodes.practiceId, P), eq(s.procedureCodes.code, "D2740")));
+  const [guard] = await db.select().from(s.procedureCodes).where(and(eq(s.procedureCodes.practiceId, P), eq(s.procedureCodes.code, "D9944")));
+  const [loc] = await db.select({ closed: s.locations.closedDates }).from(s.locations).where(eq(s.locations.practiceId, P)).limit(1);
+  if (!dds1 || !crown || !guard) return;
+  const closed = loc?.closed ?? [];
+  const ago = (n: number) => subtractWorkingDays(today, n, closed);
+
+  const [brightline, harbor, northgate] = await db
+    .insert(s.labs)
+    .values([
+      { practiceId: P, name: "Brightline Dental Lab", contact: "Marisol Diaz", phone: "(919) 555-0142", email: "cases@brightline.example", address: "410 Foundry St, Durham, NC 27701", accountNo: "TF-2231", turnaroundDays: 7, turnarounds: { D9944: 5 }, notes: "Courier picks up Mon/Wed/Fri at 3 PM. Rush (3 days) +$45." },
+      { practiceId: P, name: "Harbor Ceramics Studio", contact: "Ken Watanabe", phone: "(919) 555-0177", email: "ken@harborceramics.example", address: "88 Wharf Rd, Raleigh, NC 27603", accountNo: "4471", turnaroundDays: 8, turnarounds: {}, notes: "Anterior esthetic cases; send photos with a shade tab." },
+      { practiceId: P, name: "Northgate Denture Lab", contact: "Front desk", phone: "(919) 555-0190", address: "1200 Northgate Blvd, Cary, NC 27511", turnaroundDays: 12, turnarounds: { D9944: 7 }, notes: "Dentures, partials and guards. Ships UPS." },
+    ])
+    .returning();
+  await db.insert(s.labs).values({ practiceId: P, name: "Old Mill Dental Lab", phone: "(919) 555-0103", turnaroundDays: 10, active: false, notes: "Closed in 2025; kept for old cases." });
+
+  // patients: those with a dentist visit coming up (for seat visits), and others without
+  const upcoming = await db
+    .select()
+    .from(s.appointments)
+    .where(and(eq(s.appointments.practiceId, P), gte(s.appointments.date, addDays(today, 2)), inArray(s.appointments.status, ["scheduled", "confirmed"])))
+    .orderBy(asc(s.appointments.date), asc(s.appointments.startMin));
+  const dentistVisits = upcoming.filter((a) => a.operatoryId !== hyg?.id && provs.find((p) => p.id === a.providerId)?.kind === "dentist");
+  const used = new Set<number>();
+  const visitWithin = (minDays: number, maxDays: number) => {
+    const v = dentistVisits.find((a) => !used.has(a.patientId) && a.date >= addDays(today, minDays) && a.date <= addDays(today, maxDays));
+    if (v) used.add(v.patientId);
+    return v ?? null;
+  };
+  const actives = await db.select({ id: s.patients.id }).from(s.patients).where(and(eq(s.patients.practiceId, P), eq(s.patients.status, "active"))).orderBy(asc(s.patients.id));
+  const booked = new Set(upcoming.map((a) => a.patientId));
+  const unbooked = () => {
+    const p = actives.find((x) => !booked.has(x.id) && !used.has(x.id));
+    if (p) used.add(p.id);
+    return p?.id ?? null;
+  };
+  /** An accepted plan with a crown (or guard) on it, optionally booked on a visit. */
+  const plan = async (patientId: number, code: typeof crown, tooth: string | null, visit: { id: number; providerId: number } | null) => {
+    const apptId = visit?.id ?? null;
+    const providerId = visit?.providerId ?? dds1.id;
+    const [tp] = await db.insert(s.treatmentPlans).values({ practiceId: P, patientId, name: code.id === crown.id ? "Crown" : "Night guard", status: "accepted", decidedAt: new Date() }).returning();
+    const [e] = await db
+      .insert(s.chartEntries)
+      .values({ practiceId: P, patientId, procedureCodeId: code.id, tooth, area: tooth ? null : "U", status: "planned", providerId, treatmentPlanId: tp.id, appointmentId: apptId, feeCents: code.id === crown.id ? 125000 : 55000 })
+      .returning();
+    if (apptId) await db.update(s.appointments).set({ reason: code.id === crown.id ? `Seat crown #${tooth}` : "Deliver night guard" }).where(eq(s.appointments.id, apptId));
+    return e.id;
+  };
+  const cases: number[] = [];
+  const mk = async (patientId: number, labId: number, entryIds: number[], description: string, rx: { shade?: string; material?: string; enclosures?: string[]; instructions?: string }, sentOn: string | null, dueOn?: string, providerId = dds1.id) => {
+    const id = await createLabCase(db, P, null, { patientId, labId, providerId, entryIds, description, ...rx, sentOn, dueOn }, today);
+    cases.push(id);
+    return id;
+  };
+  const crownRx = (shade: string) => ({ shade, material: "Zirconia", enclosures: ["Digital scan", "Bite registration"], instructions: "Light occlusal contact. Contacts firm, floss should snap through." });
+
+  // 1) at the lab, but due back the day after the seat visit
+  const v1 = visitWithin(3, 8);
+  if (v1) {
+    const e = await plan(v1.patientId, crown, "19", v1);
+    await mk(v1.patientId, brightline.id, [e], "Zirconia crown #19", crownRx("A2"), ago(5), addWorkingDays(v1.date, 1, closed), v1.providerId);
+  }
+  // 2) overdue: sent ten working days ago, seven-day turnaround
+  const p2 = unbooked();
+  if (p2) {
+    const e = await plan(p2, crown, "14", null);
+    await mk(p2, brightline.id, [e], "Zirconia crown #14", crownRx("A3"), ago(10));
+  }
+  // 3) back from the lab, nobody has booked the seat visit
+  const p3 = unbooked();
+  if (p3) {
+    const e = await plan(p3, crown, "30", null);
+    const id = await mk(p3, harbor.id, [e], "Lithium disilicate crown #30", { shade: "B1", material: "Lithium disilicate (e.max)", enclosures: ["Digital scan", "Photos", "Shade tab"], instructions: "Match #29 incisal translucency." }, ago(9));
+    await markReceived(db, P, null, id, { receivedOn: ago(1), note: "Fit on model good, shade matches tab", costCents: 18500, invoiceNo: "HC-10982" }, today);
+  }
+  // 4) written up after the impression, not sent yet, guard delivery booked next week
+  const v4 = visitWithin(5, 12);
+  if (v4) {
+    const e = await plan(v4.patientId, guard, null, v4);
+    await mk(v4.patientId, northgate.id, [e], "Hard night guard, upper", { material: "Hard/soft guard", enclosures: ["Upper impression", "Lower impression", "Bite registration"], instructions: "2 mm thickness, flat plane, canine guidance." }, null, undefined, v4.providerId);
+  }
+  // 5) on track: sent two days ago (with the seat visit after it's due when the schedule has one that far out)
+  const v5 = visitWithin(12, 40);
+  const p5 = v5?.patientId ?? unbooked();
+  if (p5) {
+    const e = await plan(p5, crown, "3", v5);
+    await mk(p5, brightline.id, [e], "Zirconia crown #3", crownRx("A2"), ago(2), undefined, v5?.providerId);
+  }
+  // 6) history: seated cases with lab bills, one sent back for a remake first
+  const history = actives.filter((x) => !used.has(x.id)).slice(-3).map((x) => x.id);
+  const done = async (patientId: number, labId: number, description: string, sentAgo: number, backAgo: number, seatAgo: number, costCents: number, rx: Parameters<typeof mk>[4]) => {
+    const id = await mk(patientId, labId, [], description, rx, ago(sentAgo));
+    await markReceived(db, P, null, id, { receivedOn: ago(backAgo), note: "Checked, fits", costCents, invoiceNo: `INV-${4000 + id}` }, today);
+    await markSeated(db, P, null, id, ago(seatAgo), today);
+    return id;
+  };
+  if (history.length === 3) {
+    await done(history[0], brightline.id, "Zirconia crown #31", 40, 33, 30, 16500, crownRx("A3.5"));
+    await done(history[1], northgate.id, "Hard night guard, lower", 30, 24, 22, 9500, { material: "Hard/soft guard", enclosures: ["Lower impression", "Bite registration"] });
+    const first = await mk(history[2], harbor.id, [], "Lithium disilicate crown #8", { shade: "A1", material: "Lithium disilicate (e.max)", enclosures: ["Digital scan", "Photos"] }, ago(28));
+    await markReceived(db, P, null, first, { receivedOn: ago(20), note: "Open contact distal", costCents: 19500, invoiceNo: "HC-10811" }, today);
+    const redo = await remakeCase(db, P, null, first, "Open contact on the distal; please close", ago(19));
+    cases.push(redo);
+    await markSent(db, P, null, redo, { sentOn: ago(19) }, today);
+    await markReceived(db, P, null, redo, { receivedOn: ago(13), note: "Contact good now" }, today);
+    await markSeated(db, P, null, redo, ago(11), today);
+  }
+
+  // backdate the history so the timeline reads like it happened
+  const rows = await db.select().from(s.labCases).where(inArray(s.labCases.id, cases));
+  for (const c of rows) {
+    const written = c.sentOn ?? ago(1);
+    await db.update(s.labCases).set({ createdAt: new Date(`${written}T14:00:00Z`) }).where(eq(s.labCases.id, c.id));
+    const when: Record<string, string | null> = { created: written, sent: c.sentOn, received: c.receivedOn, seated: c.seatedOn, cancelled: c.cancelledOn, remake: c.cancelledOn ?? c.receivedOn };
+    const evs = await db.select().from(s.labCaseEvents).where(eq(s.labCaseEvents.labCaseId, c.id));
+    for (const e of evs) {
+      const d = when[e.kind];
+      if (d) await db.update(s.labCaseEvents).set({ createdAt: new Date(`${d}T${e.kind === "created" ? "14" : e.kind === "sent" ? "15" : "16"}:00:00Z`) }).where(eq(s.labCaseEvents.id, e.id));
+    }
+  }
 }
 
 // ---------------------------------------------------------------- patient forms demo data

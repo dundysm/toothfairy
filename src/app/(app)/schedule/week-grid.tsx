@@ -7,6 +7,7 @@ import { dayOfWeek, intervalsLabel, packLanes, workingOn, type Interval, type Pr
 import { formatDate, minToLabel } from "@/lib/dates";
 import { APPT_STATUS } from "@/lib/status";
 import type { Prov } from "./schedule-board";
+import { LabBadge, type VisitLabCase } from "./visit-extras";
 
 const ROW_PX = 14;
 const SHADE = { backgroundImage: "repeating-linear-gradient(135deg, transparent 0 6px, rgba(100,116,139,0.13) 6px 12px)" };
@@ -40,6 +41,7 @@ export function WeekGrid(props: {
   dragId: number | null;
   canEdit: boolean;
   conflict: (a: DayAppointment) => string | null;
+  labCases: Record<number, VisitLabCase[]>;
   onSelect: (id: number) => void;
   onDragStart: (id: number | null) => void;
   onDrop: (date: string, startMin: number) => void;
@@ -179,6 +181,7 @@ export function WeekGrid(props: {
                       <div className="flex items-center gap-0.5 font-semibold text-ink">
                         {warn && <span className="text-warn">⚠</span>}
                         {a.asap && <span className="shrink-0 rounded bg-accent px-0.5 text-[8.5px] font-semibold text-white" title="ASAP list">ASAP</span>}
+                        <LabBadge cases={props.labCases[a.id]} small />
                         <span className={`truncate ${a.status === "broken" ? "line-through" : ""}`}>{a.patientName}</span>
                       </div>
                       {height > 26 && <div className="truncate text-muted">{minToLabel(a.startMin)}{filter?.kind === "prov" ? "" : ` · ${a.providerAbbr}`}</div>}

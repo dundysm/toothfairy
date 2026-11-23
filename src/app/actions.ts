@@ -11,6 +11,7 @@ import { isValidTooth, normalizeSurfaces, quadrantOf } from "@/lib/teeth";
 import { searchPatients } from "@/server/queries";
 import { estimateEntries } from "@/server/plans";
 import { attachToAppointment } from "@/db/followup";
+import { releaseEntry, seatFinishedCases } from "@/db/lab";
 import { syncRecalls } from "@/db/recall-setup";
 
 /*
@@ -448,6 +449,7 @@ export async function completeChartEntries(entryIds: number[]): Promise<ActionRe
     for (const r of rows) await audit(ctx, "complete", "chart_entry", r.entry.id, { code: r.code.code, insEstimateCents: snaps.get(r.entry.id)?.ins });
     await closeFinishedPlans(ctx, rows.map((r) => r.entry.treatmentPlanId).filter((x): x is number => x != null));
     await syncRecalls(ctx.db, ctx.practiceId, [...new Set(rows.map((r) => r.patient.id))], ctx.today);
+    for (const caseId of await seatFinishedCases(ctx.db, ctx.practiceId, ctx.user.id, ids, ctx.today)) await audit(ctx, "seated", "lab_case", caseId, { auto: true });
     refresh();
     return { ok: true };
   } catch (e) {
@@ -465,6 +467,7 @@ export async function deleteChartEntry(entryId: number): Promise<ActionResult> {
       .where(and(eq(s.chartEntries.practiceId, ctx.practiceId), eq(s.chartEntries.id, id.parse(entryId))));
     if (!row) throw new Error("Not found");
     if (row.status === "completed") throw new Error("Completed procedures can't be deleted — reverse the charge in the ledger");
+    await releaseEntry(ctx.db, ctx.practiceId, row.id);
     await ctx.db.delete(s.chartEntries).where(eq(s.chartEntries.id, row.id));
     await audit(ctx, "delete", "chart_entry", row.id, row);
     refresh();

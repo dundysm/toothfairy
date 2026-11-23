@@ -5,6 +5,7 @@ import { addDays, isISODate } from "@/lib/dates";
 import { dayOfWeek } from "@/lib/availability";
 import { providerAvailability } from "@/db/provider-hours";
 import { asapCount, proceduresOn } from "@/db/followup";
+import { casesForAppointments } from "@/db/lab";
 import { isDevOutbox } from "@/jobs/transport";
 import { getAppointmentsForRange, getLocation, getPatient, listOperatories, listProviders } from "@/server/queries";
 import { listRecallTypes, reminderHistory } from "@/server/recall";
@@ -43,6 +44,7 @@ async function ScheduleData({ searchParams }: { searchParams: PageProps<"/schedu
   const toReview = ctx.can("schedule.edit") ? await bookingsToReview(ctx) : 0;
   const procs = await proceduresOn(ctx.db, ctx.practiceId, appts.map((a) => a.id));
   const asapN = await asapCount(ctx.db, ctx.practiceId, ctx.today);
+  const labCases = await casesForAppointments(ctx.db, ctx.practiceId, appts.map((a) => a.id), ctx.today);
   const selectId = Number(sp.appt);
   // booking from the recall list: /schedule?date=…&book=<patientId>&recall=<typeId>
   const bookId = Number(sp.book);
@@ -69,6 +71,7 @@ async function ScheduleData({ searchParams }: { searchParams: PageProps<"/schedu
       toReview={toReview}
       procedures={procs}
       asapCount={asapN}
+      labCases={labCases}
       initialSelectedId={Number.isInteger(selectId) && appts.some((a) => a.id === selectId) ? selectId : null}
       canChart={ctx.can("chart.edit")}
       practice={{ name: ctx.practice.name, phone: ctx.practice.phone ?? "the office" }}

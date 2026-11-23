@@ -43,6 +43,7 @@ Status key: ✅ built · 🟡 partial · ⬜ not started
 | Find next available slot (online booking ✅; earlier times for ASAP visits ✅; general staff-side search ⬜) | 🟡 |
 | ASAP list (preferences, fill openings from cancellations, earlier-time finder, text offers) ✅ · unscheduled treatment list (procedures attached to visits, book next phase, follow-up log) ✅ | ✅ |
 | Recall (continuing care) — types, due dates from history, recall list, contact log, book from list | ✅ |
+| Lab cases — lab directory with turnaround (per-code overrides), cases tied to planned procedures, sent / due / received / seated, remakes, printable lab slip, LAB badge + warnings on the schedule, lab bills by lab ✅ · lab portals / digital scan upload ⬜ | ✅ |
 | Production scheduled per day/provider | ⬜ |
 
 ### 1.4 Clinical chart

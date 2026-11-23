@@ -1026,3 +1026,95 @@ export const providerTimeOff = pgTable(
   },
   (t) => [index("provider_time_off_range").on(t.practiceId, t.startDate, t.endDate)],
 );
+
+// ---------------------------------------------------------------- lab cases
+
+/** Dental labs the practice sends crowns, dentures, guards etc. to. */
+export const labs = pgTable("labs", {
+  id: serial("id").primaryKey(),
+  practiceId: integer("practice_id").notNull().references(() => practices.id),
+  name: text("name").notNull(),
+  contact: text("contact"),
+  phone: text("phone"),
+  email: text("email"),
+  address: text("address"),
+  website: text("website"),
+  accountNo: text("account_no"), // the practice's account number at the lab
+  // working days (Mon–Fri) from sending a case to having it back in the office
+  turnaroundDays: integer("turnaround_days").notNull().default(10),
+  // per procedure code overrides, e.g. { "D5110": 15 }
+  turnarounds: jsonb("turnarounds").$type<Record<string, number>>().notNull().default({}),
+  notes: text("notes"),
+  active: boolean("active").notNull().default(true),
+  createdAt: createdAt(),
+});
+
+export const labCaseStatus = pgEnum("lab_case_status", [
+  "created", // written up, not sent yet
+  "sent",
+  "received", // back in the office, not delivered yet
+  "seated", // delivered to the patient
+  "cancelled",
+]);
+
+export const labCases = pgTable(
+  "lab_cases",
+  {
+    id: serial("id").primaryKey(),
+    practiceId: integer("practice_id").notNull().references(() => practices.id),
+    patientId: integer("patient_id").notNull().references(() => patients.id),
+    labId: integer("lab_id").notNull().references(() => labs.id),
+    providerId: integer("provider_id").references(() => providers.id), // prescribing dentist
+    status: labCaseStatus("status").notNull().default("created"),
+    description: text("description").notNull(), // "PFM crown #30"
+    // the prescription
+    shade: text("shade"),
+    material: text("material"),
+    enclosures: jsonb("enclosures").$type<string[]>().notNull().default([]), // impression, digital scan, bite, models…
+    instructions: text("instructions"),
+    labCaseNo: text("lab_case_no"), // the lab's own number for it
+    // dates
+    sentOn: date("sent_on"),
+    dueOn: date("due_on"), // expected back in the office
+    receivedOn: date("received_on"),
+    seatedOn: date("seated_on"),
+    cancelledOn: date("cancelled_on"),
+    shipping: text("shipping"), // courier / tracking number
+    receiveNote: text("receive_note"), // checked on arrival: fit, shade, anything wrong
+    // the visit it's delivered at; when null, the visit its procedures are booked on
+    seatAppointmentId: integer("seat_appointment_id").references(() => appointments.id),
+    // lab bill
+    costCents: integer("cost_cents"),
+    invoiceNo: text("invoice_no"),
+    remakeOfId: integer("remake_of_id").references((): AnyPgColumn => labCases.id),
+    remakeReason: text("remake_reason"),
+    createdBy: integer("created_by").references(() => users.id),
+    createdAt: createdAt(),
+  },
+  (t) => [index("lab_cases_practice_status").on(t.practiceId, t.status), index("lab_cases_patient").on(t.patientId)],
+);
+
+/** Procedures a case is for (a bridge is several). A remake points at the same procedures. */
+export const labCaseItems = pgTable(
+  "lab_case_items",
+  {
+    id: serial("id").primaryKey(),
+    labCaseId: integer("lab_case_id").notNull().references(() => labCases.id, { onDelete: "cascade" }),
+    chartEntryId: integer("chart_entry_id").notNull().references(() => chartEntries.id),
+  },
+  (t) => [uniqueIndex("lab_case_items_unique").on(t.labCaseId, t.chartEntryId), index("lab_case_items_entry").on(t.chartEntryId)],
+);
+
+/** Case history: sent, received, due date moved, notes. */
+export const labCaseEvents = pgTable(
+  "lab_case_events",
+  {
+    id: serial("id").primaryKey(),
+    labCaseId: integer("lab_case_id").notNull().references(() => labCases.id, { onDelete: "cascade" }),
+    kind: text("kind", { enum: ["created", "sent", "received", "seated", "cancelled", "reopened", "due_changed", "remake", "note"] }).notNull(),
+    note: text("note"),
+    userId: integer("user_id").references(() => users.id),
+    createdAt: createdAt(),
+  },
+  (t) => [index("lab_case_events_case").on(t.labCaseId)],
+);
