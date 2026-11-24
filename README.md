@@ -41,7 +41,9 @@ Production: set `DATABASE_URL` to a real Postgres; the same migrations run on
 startup. For reminders also set `TOOTHFAIRY_PUBLIC_URL` (base of the confirm
 links in messages) and `CRON_SECRET`, and call `POST /api/reminders/run` with
 `Authorization: Bearer $CRON_SECRET` every 15 minutes (Vercel Cron sends that
-header for you).
+header for you). The same call posts payment plan interest and late fees as
+they come due (each charge once, however often it runs); without it, use
+Billing → Payment plans → Post, and statements post them before they're made.
 
 Texting: set `TWILIO_ACCOUNT_SID` and `TWILIO_AUTH_TOKEN` (and optionally
 `TWILIO_MESSAGING_SERVICE_SID`), enter the practice's texting number under
@@ -312,6 +314,35 @@ Colours are the `--brand-*` and `--nav-*` tokens in `src/app/globals.css`.
   closed day), the patient gets an email or text receipt, and staff see it on
   the ledger, the day sheet, the run ("paid online") and a "Paid online" list
   on Statements.
+- **Payment plans** — from the ledger ("Payment plan…"): put part or all of the
+  balance on a plan, by number of payments or payment amount, monthly / every
+  2 weeks / weekly, with optional interest (APR) and a late fee after a grace
+  period. A live preview shows the schedule and the Truth in Lending numbers
+  (APR, finance charge, amount financed, total of payments); the printable
+  agreement carries them, and the patient signs on screen (or on paper).
+  Payments count toward the plan (at the desk the plan's installment comes
+  first, editable; online payments the same), interest is charged each period
+  on what's actually still owed (on-time payers pay exactly the schedule) and
+  late fees post once per missed installment. Statements ask for the plan's
+  installment, not its whole balance, plus anything owed outside it. Billing →
+  Payment plans lists active plans (behind ones in red), and the patient header
+  shows a plan badge. Paid-off plans complete on their own; a voided payment
+  reopens them.
+- **Finance charges** — off until the owner sets a yearly rate: a monthly run
+  (Billing → Finance charges) previews each account's charge on money older
+  than 30 / 60 / 90 days (insurance still expected isn't charged), lets you
+  untick accounts, and posts once per account per month. Accounts on a plan,
+  at an agency, or marked "no finance charges" on Patient info are skipped.
+- **Collections** — Billing → Collections lists past-due accounts (cut-off and
+  smallest amount are settings; plans behind past their grace period too).
+  Work an account from its page: log calls and notes with a follow-up date,
+  record promises to pay (flagged broken if the money doesn't come by the
+  day), and print letters (friendly reminder, past due, final notice; wording
+  editable, filled in per account) one at a time or in a batch. Sending an
+  account to a collection agency writes the balance off (optional), stops
+  statements and finance charges and ends any plan; money the agency sends back
+  is posted so the account stays at zero. The patient header and ledger show
+  the collection status.
 - **Ledger** — family account; completing a procedure posts the charge;
   patient + insurance payments; credit/debit adjustments; append-only with
   reversals (reversing a procedure charge puts it back on the treatment plan);

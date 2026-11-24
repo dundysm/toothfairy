@@ -4,6 +4,7 @@ import * as s from "./schema";
 import type { AnyDb } from "./recall-setup";
 import { deliveryBlockers } from "./estatements";
 import { deliver } from "../jobs/deliver";
+import { planShare, settlePlan } from "./payment-plans";
 import type { CheckoutStatus, Processor } from "../jobs/payments";
 import { allocatePayment, openChargesByPatient } from "../lib/allocate";
 import { addDays, todayISO } from "../lib/dates";
@@ -111,9 +112,11 @@ export async function completeOnlinePayment(db: AnyDb, where: { id: number } | {
     const allocs = allocatePayment(op.amountCents, openChargesByPatient(entries), { mode: "auto", fallbackPatientId: op.guarantorId });
     const card = [op.cardBrand ? op.cardBrand[0].toUpperCase() + op.cardBrand.slice(1) : null, op.cardLast4 ? `…${op.cardLast4}` : null].filter(Boolean).join(" ");
     const reference = `Online${card ? ` · ${card}` : ""}`;
+    // on a payment plan: what the plan has due is paid first
+    const share = await planShare(tx, op.practiceId, op.guarantorId, op.amountCents, receivedOn);
     const [pay] = await tx
       .insert(s.payments)
-      .values({ practiceId: op.practiceId, source: "patient", guarantorId: op.guarantorId, method: "card", reference, amountCents: op.amountCents, receivedOn })
+      .values({ practiceId: op.practiceId, source: "patient", guarantorId: op.guarantorId, method: "card", reference, amountCents: op.amountCents, receivedOn, paymentPlanId: share?.planCents ? share.planId : null, planCents: share?.planCents ?? 0 })
       .returning({ id: s.payments.id });
     for (const a of allocs) {
       await tx.insert(s.ledgerEntries).values({
@@ -139,9 +142,10 @@ export async function completeOnlinePayment(db: AnyDb, where: { id: number } | {
       entityId: pay.id,
       data: { amountCents: op.amountCents, method: "card", onlinePaymentId: op.id, statementId: op.statementId, split: allocs },
     });
-    return { op: { ...op, paymentId: pay.id }, practice, receivedOn };
+    return { op: { ...op, paymentId: pay.id }, practice, receivedOn, planId: share?.planCents ? share.planId : null };
   });
   if (!result) return { posted: false as const };
+  if (result.planId) await settlePlan(db, result.planId, result.receivedOn);
   await sendReceipt(db, result.practice, result.op, now).catch(() => undefined); // a receipt that fails to send doesn't undo the payment
   return { posted: true as const, paymentId: result.op.paymentId!, receivedOn: result.receivedOn };
 }

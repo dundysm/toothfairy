@@ -9,6 +9,8 @@ import { addDays } from "./dates";
  *   activity          = everything posted after periodStart, up to the statement date
  *   balance           = previous + activity
  *   amount due        = balance − insurance we still expect to receive (never below 0)
+ *                       on a payment plan: what the plan asks for by the due date, plus
+ *                       whatever is owed outside the plan (less insurance)
  */
 
 export type StatementEntry = { postedOn: string; patient: string; description: string; amountCents: number; id?: number; reversesId?: number | null };
@@ -31,6 +33,8 @@ export function buildStatement(input: {
   statementDate: string;
   lastStatementDate: string | null;
   pendingInsuranceCents: number;
+  /** the account's payment plan: what it asks for by the due date, and what is left on it */
+  plan?: { dueNowCents: number; balanceCents: number } | null;
 }): StatementCalc {
   const { statementDate } = input;
   const periodStart = input.lastStatementDate ?? addDays(statementDate, -FIRST_STATEMENT_LOOKBACK_DAYS);
@@ -53,7 +57,9 @@ export function buildStatement(input: {
     lines,
     balanceCents,
     pendingInsuranceCents: pending,
-    amountDueCents: Math.max(0, balanceCents - pending),
+    amountDueCents: input.plan
+      ? Math.max(0, Math.min(balanceCents, input.plan.dueNowCents + Math.max(0, balanceCents - Math.max(0, input.plan.balanceCents) - pending)))
+      : Math.max(0, balanceCents - pending),
     aging: { current: a.current, d31_60: a.d31_60, d61_90: a.d61_90, over90: a.over90 },
   };
 }

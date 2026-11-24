@@ -72,7 +72,7 @@ Status key: ✅ built · 🟡 partial · ⬜ not started
 | Payment posting (cash, check, card), split payments across family members, receipts, voids, refunds | ✅ |
 | Card processing integration (online: Stripe Checkout behind a processor interface ✅; card-present terminal, card on file ⬜) | 🟡 |
 | Patient statements (print ✅; emailed statements with birth-date-checked link ✅; texted statements + online card payment (Stripe Checkout) ✅) | ✅ |
-| Payment plans, finance charges, collections workflow | ⬜ |
+| Payment plans (schedule, interest, late fees, Truth in Lending box, signed agreement, counted on statements and online payments) ✅ · finance charges (monthly run with preview, once per account per month) ✅ · collections (past-due list, call log, promises, letters, collection agency write-off and recoveries) ✅ · autopay from a card on file ⬜ | ✅ |
 | Day sheet / end-of-day close, deposit slip | ✅ |
 
 ### 1.7 Insurance
@@ -138,7 +138,7 @@ Status key: ✅ built · 🟡 partial · ⬜ not started
 2. ~~Auth, roles, audit viewer~~ (done), MFA, practice setup screens.
 3. ~~Treatment plans + insurance estimates; fee schedules per plan~~ (done; still to do: frequency limits, waiting periods, tx-plan follow-up list).
 4. ~~Claims~~ (done: create, check, print, 837D, EOB posting, secondary, pre-auth; still to do: clearinghouse transmission, 835 ERA import, corrected claims, attachments).
-5. ~~Payments, statements, day sheet / end of day~~ (done: family split payments, receipts, voids, refunds, deposits, printed statement runs, day sheet with A/R proof, closing days; emailed and texted statements with online card payment (Stripe); still to do: card-present terminal, card on file / autopay, payment plans, finance charges, collections).
+5. ~~Payments, statements, day sheet / end of day~~ (done: family split payments, receipts, voids, refunds, deposits, printed statement runs, day sheet with A/R proof, closing days; emailed and texted statements with online card payment (Stripe); payment plans with interest, late fees and signed agreements; monthly finance charges; collections work list, letters and agency hand-off; still to do: card-present terminal, card on file / autopay).
 6. ~~Perio chart, clinical notes with templates~~ (done: keyboard perio entry along the probing path, attachment graph, exam-to-exam comparison, finalize, print; notes with prompt templates, sign-to-lock with content hash, signed addenda; still to do: documents/attachments, voice perio entry, auto-lock of unsigned notes, medical history forms).
 7. ~~Recall system, reminders~~ (done: recall types + list + contact log, booking from recall, automatic appointment/recall reminders with confirm links, templates, quiet hours, consent; two-way texting with a Twilio connection, reply-to-confirm and opt-out handling; email over SMTP with unsubscribe and bounce handling; still to do: saving photos patients text (MMS), test against a live Twilio number and a live SMTP provider). ~~Intake forms~~ (done: patient forms with birth-date-checked links, tablet mode, signatures with content hash, review of changes, apply to chart, versioned form editor, sent with online bookings; still to do: insurance card photo upload, forms in other languages, a locked-down kiosk mode). ~~Online booking~~ (done: public booking page, visit types, office hours, approval mode, cancel links, chart matching; still to do: deposits/card on file, booking for family members in one go).
 8. Reports.

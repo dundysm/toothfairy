@@ -13,6 +13,8 @@ import { assertOpen, audit, requirePermission, type Ctx } from "@/lib/session";
 import { computeStatement } from "@/server/billing";
 import { publicBaseUrl } from "@/server/recall";
 import { chosenChannels, deliveryBlockers, sendStatement } from "@/db/estatements";
+import { planShare, runPlanCharges, settlePlan } from "@/db/payment-plans";
+import { heldAccounts } from "@/db/collections";
 
 /*
  * Billing office: receiving payments (split across the family), voiding them,
@@ -72,6 +74,8 @@ const receiveInput = z.object({
   receivedOn: isoDate,
   split: z.enum(["auto", "one", "custom"]).default("auto"),
   custom: z.array(z.object({ patientId: id, amount: z.string() })).optional(),
+  /** how much counts toward the account's payment plan (blank = worked out: what the plan has due first) */
+  towardPlan: z.string().optional(),
 });
 
 export async function receivePayment(input: z.input<typeof receiveInput>): Promise<BillingResult> {
@@ -109,6 +113,16 @@ export async function receivePayment(input: z.input<typeof receiveInput>): Promi
 }
 
 async function savePayment(ctx: Ctx, p: z.output<typeof receiveInput>, total: number, guarantorId: number, allocs: { patientId: number; cents: number }[]): Promise<BillingResult> {
+  // payment plan: the part of this payment that counts toward it
+  const share = p.source === "patient" ? await planShare(ctx.db, ctx.practiceId, guarantorId, total, ctx.today) : null;
+  let planCents = share?.planCents ?? 0;
+  if (share && p.towardPlan != null && p.towardPlan.trim() !== "") {
+    const typed = parseMoney(p.towardPlan.trim());
+    if (typed == null) throw new Error("Toward the payment plan: enter an amount, like 100 or 100.50");
+    if (typed > total) throw new Error("The part toward the payment plan can't be more than the payment");
+    if (typed > Math.max(0, share.state.balanceCents)) throw new Error(`Only ${money(Math.max(0, share.state.balanceCents))} is left on the payment plan`);
+    planCents = typed;
+  }
   const kind = p.source === "insurance" ? "insurance_payment" : "payment";
   const label = p.source === "insurance" ? "Insurance payment" : "Patient payment";
   const paymentId = await ctx.db.transaction(async (tx) => {
@@ -122,6 +136,8 @@ async function savePayment(ctx: Ctx, p: z.output<typeof receiveInput>, total: nu
         reference: p.reference || null,
         amountCents: total,
         receivedOn: p.receivedOn,
+        paymentPlanId: share && planCents > 0 ? share.planId : null,
+        planCents: share ? planCents : 0,
         createdBy: ctx.user.id,
       })
       .returning({ id: s.payments.id });
@@ -142,7 +158,8 @@ async function savePayment(ctx: Ctx, p: z.output<typeof receiveInput>, total: nu
     }
     return pay.id;
   });
-  await audit(ctx, "receive", "payment", paymentId, { amountCents: total, method: p.method, split: allocs });
+  if (share && planCents > 0) await settlePlan(ctx.db, share.planId, ctx.today);
+  await audit(ctx, "receive", "payment", paymentId, { amountCents: total, method: p.method, split: allocs, ...(share && planCents > 0 ? { paymentPlanId: share.planId, planCents } : {}) });
   refresh();
   return { ok: true, id: paymentId };
 }
@@ -179,6 +196,7 @@ export async function voidPayment(paymentId: number, reason: string): Promise<Bi
       }
       await tx.update(s.payments).set({ voidedAt: new Date(), voidedBy: ctx.user.id, voidReason: why }).where(eq(s.payments.id, pay.id));
     });
+    if (pay.paymentPlanId) await settlePlan(ctx.db, pay.paymentPlanId, ctx.today);
     await audit(ctx, "void", "payment", pay.id, { reason: why, amountCents: pay.amountCents, deposited: !!pay.depositId });
     refresh();
     return { ok: true };
@@ -310,6 +328,8 @@ export async function createDeposit(input: { paymentIds: number[]; depositedOn: 
 // ---------------------------------------------------------------- statements
 
 async function saveStatement(ctx: Ctx, guarantorId: number, batch: string, message: string | null) {
+  // payment plan interest / late fees that have come due go on before the statement is made
+  await runPlanCharges(ctx.db, ctx.practice, ctx.today, ctx.user.id, [guarantorId]);
   const calc = await computeStatement(ctx, guarantorId);
   const [row] = await ctx.db
     .insert(s.statements)
@@ -326,6 +346,7 @@ async function saveStatement(ctx: Ctx, guarantorId: number, batch: string, messa
       amountDueCents: calc.amountDueCents,
       aging: calc.aging,
       lines: calc.lines,
+      plan: calc.plan,
       message,
       createdBy: ctx.user.id,
     })
@@ -387,6 +408,8 @@ export async function runStatements(input: { guarantorIds: number[]; message?: s
       .from(s.patients)
       .where(and(eq(s.patients.practiceId, ctx.practiceId), inArray(s.patients.id, ids)));
     if (owned.length !== ids.length) throw new Error("Some accounts were not found");
+    const held = await heldAccounts(ctx.db, ctx.practiceId);
+    if (ids.some((g) => held.has(g))) throw new Error("Some of these accounts are at a collection agency — their statements are on hold");
     const batch = randomUUID();
     const byId = new Map(owned.map((o) => [o.id, o]));
     const baseUrl = await publicBaseUrl();

@@ -69,6 +69,16 @@ export const practices = pgTable("practices", {
   // online payments (statement links get a Pay button). The card processor is set on the server; a practice with its own Stripe account sets its id here.
   onlinePaymentsEnabled: boolean("online_payments_enabled").notNull().default(false),
   paymentsAccountId: text("payments_account_id"), // Stripe Connect account (acct_…); null = the server's own Stripe account
+  // finance charges: a monthly run adds interest on the past-due part of each balance (patients must have agreed to it in the financial policy)
+  financeChargesEnabled: boolean("finance_charges_enabled").notNull().default(false),
+  financeAprBps: integer("finance_apr_bps").notNull().default(0), // annual rate in basis points: 1800 = 18.00% a year = 1.50% a month
+  financeAfterDays: integer("finance_after_days").notNull().default(30), // only money older than this is charged
+  financeMinBalanceCents: integer("finance_min_balance_cents").notNull().default(1000), // skip accounts owing less
+  financeMinChargeCents: integer("finance_min_charge_cents").notNull().default(0), // smallest charge posted (0 = none); check state law before setting one
+  // collections: which accounts land on the past-due list, and the letters printed for them
+  collectionAfterDays: integer("collection_after_days").notNull().default(60),
+  collectionMinCents: integer("collection_min_cents").notNull().default(2500),
+  collectionLetters: jsonb("collection_letters").$type<Partial<import("../lib/collections").CollectionLetters>>(), // null = the built-in wording
   createdAt: createdAt(),
 });
 
@@ -252,6 +262,7 @@ export const patients = pgTable(
     emailOk: boolean("email_ok").notNull().default(true),
     statementByEmail: boolean("statement_by_email").notNull().default(false), // guarantors: email statements (a secure link) instead of mailing them
     statementByText: boolean("statement_by_text").notNull().default(false), // guarantors: text the statement link (needs text consent)
+    noFinanceCharges: boolean("no_finance_charges").notNull().default(false), // guarantors: never charge this account finance charges
     // how they found us: a source, and the patient or doctor who sent them
     referralSource: text("referral_source"), // see REFERRAL_SOURCES in src/lib/referrals.ts
     referredByPatientId: integer("referred_by_patient_id").references((): AnyPgColumn => patients.id),
@@ -391,10 +402,16 @@ export const ledgerEntries = pgTable(
     reversesId: integer("reverses_id").references((): AnyPgColumn => ledgerEntries.id),
     claimId: integer("claim_id").references((): AnyPgColumn => claims.id), // insurance payments + write-offs
     paymentId: integer("payment_id").references((): AnyPgColumn => payments.id), // allocation of a received payment
+    paymentPlanId: integer("payment_plan_id").references((): AnyPgColumn => paymentPlans.id), // payment plan interest + late fees
+    // charges the system posts on its own carry a key, so running it twice never charges twice:
+    // "plan:<id>:interest:<n>", "plan:<id>:late:<n>", "finance:<YYYY-MM>"
+    chargeKey: text("charge_key"),
+    chargeRunId: integer("charge_run_id").references((): AnyPgColumn => financeChargeRuns.id),
     createdBy: integer("created_by").references((): AnyPgColumn => users.id),
     createdAt: createdAt(),
   },
   (t) => [
+    uniqueIndex("ledger_charge_key").on(t.guarantorId, t.chargeKey).where(sql`charge_key is not null and reverses_id is null`),
     index("ledger_payment").on(t.paymentId),
     index("ledger_guarantor").on(t.guarantorId),
     index("ledger_patient").on(t.patientId),
@@ -425,6 +442,9 @@ export const payments = pgTable(
     amountCents: integer("amount_cents").notNull(), // positive
     receivedOn: date("received_on").notNull(),
     depositId: integer("deposit_id").references((): AnyPgColumn => deposits.id),
+    // the part of this payment that counts toward the account's payment plan
+    paymentPlanId: integer("payment_plan_id").references((): AnyPgColumn => paymentPlans.id),
+    planCents: integer("plan_cents").notNull().default(0),
     voidedAt: timestamp("voided_at", { withTimezone: true }),
     voidedBy: integer("voided_by").references((): AnyPgColumn => users.id),
     voidReason: text("void_reason"),
@@ -446,6 +466,7 @@ export const deposits = pgTable("deposits", {
 });
 
 export type StatementLine = { postedOn: string; patient: string; description: string; amountCents: number };
+export type StatementPlan = { planId: number; installmentCents: number; frequency: string; nextDueOn: string | null; pastDueCents: number; dueNowCents: number; balanceCents: number };
 
 /** A statement is a snapshot: reprinting shows exactly what the patient was sent. */
 export const statements = pgTable(
@@ -464,6 +485,7 @@ export const statements = pgTable(
     amountDueCents: integer("amount_due_cents").notNull(),
     aging: jsonb("aging").$type<{ current: number; d31_60: number; d61_90: number; over90: number }>().notNull(),
     lines: jsonb("lines").$type<StatementLine[]>().notNull(),
+    plan: jsonb("plan").$type<StatementPlan>(), // the account's payment plan as of the statement (amount due counts the installment, not the whole plan balance)
     message: text("message"),
     method: text("method").notNull().default("print"), // print | email
     // emailed statements: a link to /s/<token>, opened with the guarantor's birth date
@@ -1395,4 +1417,107 @@ export const savedReports = pgTable(
     updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow(),
   },
   (t) => [index("saved_reports_practice").on(t.practiceId)],
+);
+
+// ---------------------------------------------------------------- payment plans, finance charges, collections
+
+export const planFrequency = pgEnum("plan_frequency", ["monthly", "biweekly", "weekly"]);
+export const planStatus = pgEnum("plan_status", ["active", "completed", "cancelled"]);
+
+/**
+ * A payment agreement: part of an account's balance (the principal) paid off
+ * in installments. Payments count toward it through payments.plan_cents;
+ * interest and late fees are posted to the ledger as each installment comes
+ * due (ledger_entries.payment_plan_id + charge_key). One active plan per account.
+ */
+export const paymentPlans = pgTable(
+  "payment_plans",
+  {
+    id: serial("id").primaryKey(),
+    practiceId: integer("practice_id").notNull().references(() => practices.id),
+    guarantorId: integer("guarantor_id").notNull().references(() => patients.id),
+    status: planStatus("status").notNull().default("active"),
+    principalCents: integer("principal_cents").notNull(), // amount financed
+    aprBps: integer("apr_bps").notNull().default(0), // annual percentage rate in basis points
+    installmentCents: integer("installment_cents").notNull(),
+    installments: integer("installments").notNull(), // number of scheduled payments
+    frequency: planFrequency("frequency").notNull().default("monthly"),
+    startedOn: date("started_on").notNull(), // agreement date
+    firstDueOn: date("first_due_on").notNull(),
+    lateFeeCents: integer("late_fee_cents").notNull().default(0),
+    graceDays: integer("grace_days").notNull().default(10), // an installment is late this many days after it's due
+    note: text("note"),
+    // what the patient was shown (Truth in Lending box), kept as agreed
+    disclosure: jsonb("disclosure").$type<{ amountFinancedCents: number; financeChargeCents: number; totalOfPaymentsCents: number; aprBps: number }>().notNull(),
+    signedName: text("signed_name"),
+    signature: text("signature"), // PNG data URL; null = signed on paper (or not yet)
+    signedAt: timestamp("signed_at", { withTimezone: true }),
+    endedAt: timestamp("ended_at", { withTimezone: true }),
+    endedBy: integer("ended_by").references(() => users.id),
+    endReason: text("end_reason"),
+    createdBy: integer("created_by").references(() => users.id),
+    createdAt: createdAt(),
+  },
+  (t) => [
+    index("payment_plans_guarantor").on(t.guarantorId),
+    uniqueIndex("payment_plans_one_active").on(t.guarantorId).where(sql`status = 'active'`),
+  ],
+);
+
+/** One monthly finance charge run: which rules applied and what it posted. */
+export const financeChargeRuns = pgTable("finance_charge_runs", {
+  id: serial("id").primaryKey(),
+  practiceId: integer("practice_id").notNull().references(() => practices.id),
+  period: text("period").notNull(), // YYYY-MM: an account is charged at most once per period
+  runOn: date("run_on").notNull(),
+  aprBps: integer("apr_bps").notNull(),
+  afterDays: integer("after_days").notNull(),
+  count: integer("count").notNull(),
+  totalCents: integer("total_cents").notNull(),
+  createdBy: integer("created_by").references(() => users.id),
+  createdAt: createdAt(),
+});
+
+export const collectionStage = pgEnum("collection_stage", ["working", "final_notice", "agency", "closed"]);
+
+/** An account the office is collecting on: where it stands, the next step, any promise to pay. One per account. */
+export const collectionAccounts = pgTable(
+  "collection_accounts",
+  {
+    id: serial("id").primaryKey(),
+    practiceId: integer("practice_id").notNull().references(() => practices.id),
+    guarantorId: integer("guarantor_id").notNull().references(() => patients.id),
+    stage: collectionStage("stage").notNull().default("working"),
+    nextActionOn: date("next_action_on"), // follow up on or after this day
+    promiseCents: integer("promise_cents"),
+    promiseOn: date("promise_on"), // promised to pay promiseCents by this day
+    promiseMadeOn: date("promise_made_on"),
+    finalNoticeOn: date("final_notice_on"),
+    agencyName: text("agency_name"),
+    sentToAgencyOn: date("sent_to_agency_on"),
+    writtenOffCents: integer("written_off_cents").notNull().default(0), // balance written off when it went to the agency
+    holdStatements: boolean("hold_statements").notNull().default(false), // the agency is collecting: no statements from us
+    createdBy: integer("created_by").references(() => users.id),
+    createdAt: createdAt(),
+    updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => [uniqueIndex("collection_accounts_guarantor").on(t.practiceId, t.guarantorId)],
+);
+
+/** The collection log: calls, notes, letters, promises, stage changes, money from the agency. */
+export const collectionEvents = pgTable(
+  "collection_events",
+  {
+    id: serial("id").primaryKey(),
+    practiceId: integer("practice_id").notNull().references(() => practices.id),
+    accountId: integer("account_id").notNull().references(() => collectionAccounts.id),
+    kind: text("kind", { enum: ["note", "call", "letter", "promise", "stage", "agency_payment"] }).notNull(),
+    body: text("body").notNull(),
+    letter: text("letter"), // which letter was printed
+    amountCents: integer("amount_cents"),
+    onDate: date("on_date"),
+    createdBy: integer("created_by").references(() => users.id),
+    createdAt: createdAt(),
+  },
+  (t) => [index("collection_events_account").on(t.accountId)],
 );

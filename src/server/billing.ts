@@ -5,6 +5,11 @@ import { ageAccount } from "@/lib/aging";
 import { emailBlocker, normalEmail, textBlocker } from "@/lib/email";
 import { toE164 } from "@/lib/recall";
 import { buildStatement } from "@/lib/statement";
+import { addDays } from "@/lib/dates";
+import { planDueBy, statementWindow } from "@/lib/payment-plan";
+import { pendingInsurance } from "@/db/finance-charges";
+import { activePlanSummaries, statementPlan } from "@/db/payment-plans";
+import { heldAccounts } from "@/db/collections";
 import type { Ctx } from "@/lib/session";
 
 /*
@@ -116,25 +121,8 @@ async function familyEntries(ctx: Ctx, guarantorId: number): Promise<FamilyEntry
 }
 
 /** Insurance we still expect: open (unpaid, not void) claims for anyone on the account. */
-export async function pendingInsuranceByGuarantor(ctx: Ctx, guarantorIds?: number[]) {
-  const rows = await ctx.db
-    .select({
-      guarantorId: sql<number>`coalesce(${s.patients.guarantorId}, ${s.patients.id})`.as("g"),
-      pending: sql<number>`coalesce(sum(${s.claimLines.expectedCents}), 0)::int`,
-    })
-    .from(s.claims)
-    .innerJoin(s.claimLines, eq(s.claimLines.claimId, s.claims.id))
-    .innerJoin(s.patients, eq(s.patients.id, s.claims.patientId))
-    .where(
-      and(
-        eq(s.claims.practiceId, ctx.practiceId),
-        eq(s.claims.kind, "claim"),
-        inArray(s.claims.status, ["draft", "sent", "accepted"]),
-        guarantorIds ? inArray(sql`coalesce(${s.patients.guarantorId}, ${s.patients.id})`, guarantorIds) : undefined,
-      ),
-    )
-    .groupBy(sql`coalesce(${s.patients.guarantorId}, ${s.patients.id})`);
-  return new Map(rows.map((r) => [Number(r.guarantorId), r.pending]));
+export function pendingInsuranceByGuarantor(ctx: Ctx, guarantorIds?: number[]) {
+  return pendingInsurance(ctx.db, ctx.practiceId, guarantorIds);
 }
 
 export async function lastStatementDates(ctx: Ctx, guarantorIds?: number[]) {
@@ -153,7 +141,9 @@ export async function computeStatement(ctx: Ctx, guarantorId: number) {
   const last = (await lastStatementDates(ctx, [guarantorId])).get(guarantorId) ?? null;
   // a statement dated today replaces nothing: the period still starts at the previous one
   const lastBefore = last && last < ctx.today ? last : last === ctx.today ? await previousStatementDate(ctx, guarantorId) : null;
-  return buildStatement({ entries, statementDate: ctx.today, lastStatementDate: lastBefore, pendingInsuranceCents: pending });
+  // on a payment plan the statement asks for what the plan has due by the statement's due date
+  const plan = await statementPlan(ctx.db, ctx.practiceId, guarantorId, ctx.today, addDays(ctx.today, ctx.practice.statementDueDays));
+  return { ...buildStatement({ entries, statementDate: ctx.today, lastStatementDate: lastBefore, pendingInsuranceCents: pending, plan }), plan };
 }
 
 async function previousStatementDate(ctx: Ctx, guarantorId: number) {
@@ -180,6 +170,8 @@ export type StatementCandidate = {
   delivery: "email" | "text" | "email+text" | "print";
   /** a chosen channel that won't work: why (e.g. "email bounced") */
   deliveryNote: string | null;
+  /** on a payment plan: what it has past due (amount due counts the plan's installments, not its balance) */
+  planPastDueCents: number | null;
 };
 
 /** Accounts that owe money, with what a statement would ask for. */
@@ -192,7 +184,7 @@ export async function statementCandidates(ctx: Ctx): Promise<StatementCandidate[
     .having(sql`sum(${s.ledgerEntries.amountCents}) > 0`);
   if (!balances.length) return [];
   const ids = balances.map((b) => b.guarantorId);
-  const [people, pending, last, entries, blocked, optedOut] = await Promise.all([
+  const [people, pending, last, entries, blocked, optedOut, plans, held] = await Promise.all([
     ctx.db.select().from(s.patients).where(and(eq(s.patients.practiceId, ctx.practiceId), inArray(s.patients.id, ids))),
     pendingInsuranceByGuarantor(ctx, ids),
     lastStatementDates(ctx, ids),
@@ -202,16 +194,23 @@ export async function statementCandidates(ctx: Ctx): Promise<StatementCandidate[
       .where(and(eq(s.ledgerEntries.practiceId, ctx.practiceId), inArray(s.ledgerEntries.guarantorId, ids))),
     ctx.db.select({ email: s.emailSuppressions.email, reason: s.emailSuppressions.reason }).from(s.emailSuppressions).where(eq(s.emailSuppressions.practiceId, ctx.practiceId)),
     ctx.db.select({ phone: s.smsConversations.phone }).from(s.smsConversations).where(and(eq(s.smsConversations.practiceId, ctx.practiceId), isNotNull(s.smsConversations.optedOutAt))),
+    activePlanSummaries(ctx.db, ctx.practiceId, ctx.today, ids),
+    heldAccounts(ctx.db, ctx.practiceId),
   ]);
+  const dueBy = statementWindow(ctx.today, addDays(ctx.today, ctx.practice.statementDueDays));
   const stopped = new Set(optedOut.map((c) => c.phone));
   const suppressed = new Map(blocked.map((b) => [b.email, b]));
   const byG = new Map<number, typeof entries>();
   for (const e of entries) byG.set(e.guarantorId, [...(byG.get(e.guarantorId) ?? []), e]);
   const byId = new Map(people.map((p) => [p.id, p]));
   return balances
+    .filter((b) => !held.has(b.guarantorId)) // at a collection agency: the agency sends the bills
     .map((b) => {
       const p = byId.get(b.guarantorId)!;
       const pend = pending.get(b.guarantorId) ?? 0;
+      const plan = plans.get(b.guarantorId);
+      const planBal = plan ? Math.max(0, plan.state.balanceCents) : 0;
+      const due = plan ? Math.max(0, Math.min(b.balance, planDueBy(plan.state, plan.rows, ctx.today, dueBy) + Math.max(0, b.balance - planBal - pend))) : Math.max(0, b.balance - pend);
       const mobile = toE164(p.phone);
       const emailNo = p.statementByEmail ? emailBlocker(p, p.email ? (suppressed.get(normalEmail(p.email)) ?? null) : null) : null;
       const textNo = p.statementByText ? textBlocker(p, mobile, !!mobile && stopped.has(mobile)) : null;
@@ -225,7 +224,8 @@ export async function statementCandidates(ctx: Ctx): Promise<StatementCandidate[
         hasAddress: !!(p.address1 && p.city && p.zip),
         balanceCents: b.balance,
         pendingInsuranceCents: pend,
-        amountDueCents: Math.max(0, b.balance - pend),
+        amountDueCents: due,
+        planPastDueCents: plan ? plan.state.pastDueCents : null,
         over90Cents: ageAccount(byG.get(b.guarantorId) ?? [], ctx.today).over90,
         lastStatement: last.get(b.guarantorId) ?? null,
       };

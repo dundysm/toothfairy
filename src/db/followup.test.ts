@@ -9,6 +9,7 @@ import { asapFitsFor, asapList, attachToAppointment, earlierTimesFor, plannedFor
 
 const s = schema;
 const TODAY = "2026-11-23"; // Monday
+const CREATED = new Date("2026-11-20T15:00:00Z"); // planned before TODAY whatever the real clock says
 const ALL: UnscheduledFilters = { plan: "all", providerId: null, minCents: 0, olderThanDays: 0, hideBooked: false };
 
 async function setup() {
@@ -51,9 +52,9 @@ describe("unscheduled treatment", () => {
     const [e1, e2] = await db
       .insert(s.chartEntries)
       .values([
-        { practiceId: P, patientId: ann.id, procedureCodeId: crown.id, tooth: "30", status: "planned", feeCents: 120000, treatmentPlanId: accepted.id, providerId: dds.id },
-        { practiceId: P, patientId: ann.id, procedureCodeId: comp.id, tooth: "3", surfaces: "MO", status: "planned", feeCents: 21000, treatmentPlanId: accepted.id, phase: 2 },
-        { practiceId: P, patientId: ben.id, procedureCodeId: comp.id, tooth: "14", status: "planned", feeCents: 21000, treatmentPlanId: rejected.id },
+        { practiceId: P, patientId: ann.id, procedureCodeId: crown.id, tooth: "30", status: "planned", feeCents: 120000, treatmentPlanId: accepted.id, providerId: dds.id, createdAt: CREATED },
+        { practiceId: P, patientId: ann.id, procedureCodeId: comp.id, tooth: "3", surfaces: "MO", status: "planned", feeCents: 21000, treatmentPlanId: accepted.id, phase: 2, createdAt: CREATED },
+        { practiceId: P, patientId: ben.id, procedureCodeId: comp.id, tooth: "14", status: "planned", feeCents: 21000, treatmentPlanId: rejected.id, createdAt: CREATED },
       ])
       .returning();
 

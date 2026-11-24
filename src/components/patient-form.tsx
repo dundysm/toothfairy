@@ -25,6 +25,7 @@ type Patient = {
   emailOk?: boolean;
   statementByEmail?: boolean;
   statementByText?: boolean;
+  noFinanceCharges?: boolean;
   guarantorId?: number | null;
 };
 
@@ -123,6 +124,12 @@ export function PatientForm(props: {
           <label className="col-span-2 flex items-start gap-2 text-[13px]">
             <input type="checkbox" name="statementByText" defaultChecked={patient.statementByText ?? false} className="mt-0.5" />
             <span>Text statements <span className="text-xs text-muted">(the same link by text, with a Pay button when online payments are on; needs text consent)</span></span>
+          </label>
+        )}
+        {isGuarantor && (
+          <label className="col-span-2 flex items-start gap-2 text-[13px]">
+            <input type="checkbox" name="noFinanceCharges" defaultChecked={patient.noFinanceCharges ?? false} className="mt-0.5" />
+            <span>No finance charges on this account <span className="text-xs text-muted">(skipped by the monthly finance charge run)</span></span>
           </label>
         )}
         {emailBlocked && <p className="col-span-4 rounded-md bg-warn-soft px-3 py-2 text-[12px] text-warn">{emailBlocked}</p>}

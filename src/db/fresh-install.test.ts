@@ -127,6 +127,15 @@ describe("fresh install", () => {
       (select count(*)::int from patients where statement_by_text) texters,
       (select count(*)::int from patients where statement_by_text and not text_ok) "noConsent"`);
     expect(ttp).toEqual({ on: true, texters: 3, noConsent: 0 });
+    // payment plans + collections demo: one plan on track, one behind with interest and a late fee, accounts at each stage
+    const pp = await one<{ plans: number; interest: number; late: number; stages: string; finance: boolean; held: number }>(sql`select
+      (select count(*)::int from payment_plans where status = 'active') plans,
+      (select count(*)::int from ledger_entries where charge_key like 'plan:%:interest:%') interest,
+      (select count(*)::int from ledger_entries where charge_key like 'plan:%:late:%') late,
+      (select string_agg(stage::text, ',' order by stage) from collection_accounts) stages,
+      (select finance_charges_enabled from practices order by id limit 1) finance,
+      (select count(*)::int from collection_accounts where hold_statements) held`);
+    expect(pp).toEqual({ plans: 2, interest: 3, late: 1, stages: "working,final_notice,agency", finance: true, held: 1 });
     const unsubLinks = await one<{ n: number }>(sql`select count(*)::int n from communications where channel = 'email' and status = 'sent' and unsubscribe_hash is null`);
     expect(unsubLinks.n).toBe(0);
   }, 120_000);

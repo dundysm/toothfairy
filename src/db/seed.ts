@@ -22,6 +22,7 @@ import { demoInsuranceCard, demoPdf } from "./demo-docs";
 import { hygieneEvents, hygieneVisits } from "./reappointment";
 import { seedTexting } from "./demo-texting";
 import { seedEmail, seedTextToPay } from "./demo-email";
+import { seedCollections } from "./demo-billing";
 
 /*
  * Demo practice. Runs once, when the database has no practices.
@@ -424,6 +425,7 @@ export async function seedDemoExtras(db: AnyDb): Promise<void> {
   await seedTexting(db, P, todayISO(practice.timezone));
   await seedEmail(db, P);
   await seedTextToPay(db, P);
+  await seedCollections(db, P, todayISO(practice.timezone));
   // online booking on, with the standard visit types (first time only)
   if (!practice.bookingSlug) {
     await ensureBookingDefaults(db, P);

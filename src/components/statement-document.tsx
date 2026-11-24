@@ -76,6 +76,13 @@ export function StatementDocument({ practice, st, g, stub = true }: { practice: 
           <dt>Please pay by</dt><dd className="text-right">{formatDate(st.dueDate)}</dd>
         </dl>
       </div>
+      {st.plan && (
+        <div className="rounded-md border border-line px-3 py-2 text-[12px]">
+          <span className="font-semibold">Payment plan:</span> {money(st.plan.installmentCents)} {st.plan.frequency === "monthly" ? "a month" : st.plan.frequency === "weekly" ? "a week" : "every 2 weeks"}
+          {st.plan.nextDueOn && <>, next due {formatDate(st.plan.nextDueOn)}</>}. {money(st.plan.balanceCents)} left on the plan
+          {st.plan.pastDueCents > 0 && <>, <span className="font-semibold">{money(st.plan.pastDueCents)} past due</span></>}. {st.plan.dueNowCents > 0 ? <>The amount due includes {money(st.plan.dueNowCents)} for your plan; the rest of the plan balance isn&apos;t due yet.</> : <>Nothing on your plan is due yet.</>}
+        </div>
+      )}
       {st.pendingInsuranceCents > 0 && (
         <p className="text-[11px] text-muted">Insurance amounts are estimates. If your plan pays less than estimated, the difference will appear on a later statement.</p>
       )}

@@ -1,9 +1,12 @@
 import { timingSafeEqual } from "node:crypto";
 import { getDb, schema as s } from "@/db";
 import { runReminders } from "@/jobs/reminders";
+import { runPlanCharges } from "@/db/payment-plans";
+import { todayISO } from "@/lib/dates";
 
 /*
- * Cron entry point: run reminders for every practice. Call it every 15
+ * Cron entry point: run reminders for every practice, and post payment plan
+ * interest / late fees that have come due (idempotent). Call it every 15
  * minutes with `Authorization: Bearer $CRON_SECRET` (Vercel Cron sends this
  * header automatically when CRON_SECRET is set). Disabled until the secret is set.
  */
@@ -25,7 +28,11 @@ async function handle(req: Request) {
   const results = [];
   for (const p of practices) {
     try {
-      results.push({ practiceId: p.id, ...(await runReminders(db, p, { baseUrl })) });
+      const reminders = await runReminders(db, p, { baseUrl });
+      const today = todayISO(p.timezone);
+      // a closed day can't take postings; charges wait for the first open day
+      const planCharges = p.closedThrough && today <= p.closedThrough ? null : await runPlanCharges(db, p, today, null);
+      results.push({ practiceId: p.id, ...reminders, planCharges });
     } catch (e) {
       results.push({ practiceId: p.id, error: e instanceof Error ? e.message : String(e) });
     }

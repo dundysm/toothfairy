@@ -49,6 +49,9 @@ import { toDocView } from "@/server/documents";
 import { listContacts, referralInfo, referralRows } from "@/db/referrals";
 import { listRxTemplates, patientRx } from "@/db/rx";
 import { closedDates, labCaseRows, listLabs } from "@/db/lab";
+import { activePlanSummaries } from "@/db/payment-plans";
+import { getAccount } from "@/db/collections";
+import { STAGE_LABEL } from "@/lib/collections";
 
 const TABS = [
   { key: "chart", label: "Chart" },
@@ -92,6 +95,9 @@ async function PatientView({ params, searchParams }: Pick<Props, "params" | "sea
   const family = await getFamily(ctx, guarantorId);
   const guarantor = family.find((f) => f.id === guarantorId) ?? patient;
   const ledger = await getFamilyLedger(ctx, guarantorId);
+  const planSum = (await activePlanSummaries(ctx.db, ctx.practiceId, ctx.today, [guarantorId])).get(guarantorId) ?? null;
+  const collection = await getAccount(ctx.db, ctx.practiceId, guarantorId);
+  const inCollections = collection && collection.stage !== "closed" ? collection : null;
   const providers = await listProviders(ctx);
   const insurance = await getCoverage(ctx, patient.id);
   const age = ageFrom(patient.birthDate, ctx.today);
@@ -155,10 +161,20 @@ async function PatientView({ params, searchParams }: Pick<Props, "params" | "sea
             {canEditPatients && <Link className="btn btn-sm" href={`/patients/new?guarantor=${guarantorId}`}>+ Family member</Link>}
           </div>
         </div>
-        {(patient.medicalAlerts || patient.allergies) && (
+        {(patient.medicalAlerts || patient.allergies || planSum || inCollections) && (
           <div className="mt-3 flex flex-wrap gap-2">
             {patient.medicalAlerts && <span className="rounded-md bg-danger-soft px-2.5 py-1 text-xs font-semibold text-danger">⚕ {patient.medicalAlerts}</span>}
             {patient.allergies && <span className="rounded-md bg-warn-soft px-2.5 py-1 text-xs font-semibold text-warn">Allergy: {patient.allergies}</span>}
+            {planSum && ctx.can("ledger.view") && (
+              <Link href={`/billing/plans/${planSum.plan.id}`} className={`rounded-md px-2.5 py-1 text-xs font-semibold ${planSum.state.late ? "bg-danger-soft text-danger" : planSum.state.pastDueCents > 0 ? "bg-warn-soft text-warn" : "bg-accent-soft text-accent"}`}>
+                Payment plan · {money(planSum.plan.installmentCents)} {planSum.plan.frequency === "monthly" ? "a month" : planSum.plan.frequency === "weekly" ? "a week" : "every 2 weeks"}{planSum.state.pastDueCents > 0 ? ` · ${money(planSum.state.pastDueCents)} behind` : ""}
+              </Link>
+            )}
+            {inCollections && ctx.can("ledger.view") && (
+              <Link href={`/billing/collections/${guarantorId}`} className="rounded-md bg-danger-soft px-2.5 py-1 text-xs font-semibold text-danger">
+                {inCollections.stage === "agency" ? `Account at collection agency (${inCollections.agencyName})` : `Collections: ${STAGE_LABEL[inCollections.stage]}`}
+              </Link>
+            )}
           </div>
         )}
         <nav className="mt-3 -mb-px flex gap-1 overflow-x-auto">
@@ -283,6 +299,8 @@ async function PatientView({ params, searchParams }: Pick<Props, "params" | "sea
             closedThrough={ctx.practice.closedThrough}
             today={ctx.today}
             guarantorName={`${guarantor.firstName} ${guarantor.lastName}`}
+            plan={planSum ? { id: planSum.plan.id, installmentCents: planSum.plan.installmentCents, frequency: planSum.plan.frequency, signed: !!planSum.plan.signedAt, state: planSum.state } : null}
+            collection={inCollections ? { stage: inCollections.stage, agencyName: inCollections.agencyName, nextActionOn: inCollections.nextActionOn } : null}
           />
         )}
 

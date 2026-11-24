@@ -9,6 +9,12 @@ import { allocatePayment, type MemberDebt } from "@/lib/allocate";
 import { statementMethodLabel } from "@/lib/email";
 import { formatDate } from "@/lib/dates";
 import { money, parseMoney } from "@/lib/money";
+import { splitTowardPlan, type Frequency, type PlanState } from "@/lib/payment-plan";
+import { STAGE_LABEL, type Stage } from "@/lib/collections";
+import { PlanDialog } from "./plan-dialog";
+
+type PlanInfo = { id: number; installmentCents: number; frequency: Frequency; signed: boolean; state: PlanState };
+const PER: Record<Frequency, string> = { monthly: "a month", biweekly: "every 2 weeks", weekly: "a week" };
 
 type Entry = {
   id: number;
@@ -55,8 +61,12 @@ export function LedgerTab(props: {
   guarantorName: string;
   canPost: boolean;
   canReverse: boolean;
+  /** the account's active payment plan */
+  plan: PlanInfo | null;
+  collection: { stage: Stage; agencyName: string | null; nextActionOn: string | null } | null;
 }) {
-  const { patientId, guarantorId, family, members, entries, aging, pendingInsuranceCents, statements, emailBlock, textBlock, closedThrough, today, guarantorName, canPost, canReverse } = props;
+  const { patientId, guarantorId, family, members, entries, aging, pendingInsuranceCents, statements, emailBlock, textBlock, closedThrough, today, guarantorName, canPost, canReverse, plan, collection } = props;
+  const [planOpen, setPlanOpen] = useState(false);
   const credit = aging.balance < 0 ? -aging.balance : 0;
   const [mode, setMode] = useState<"payment" | "adjustment" | "refund">("payment");
   const [onlyThis, setOnlyThis] = useState(false);
@@ -134,6 +144,26 @@ export function LedgerTab(props: {
           </div>
         </div>
 
+        {plan && (
+          <div className={`card flex flex-wrap items-center gap-x-4 gap-y-1 px-4 py-2.5 text-[13px] ${plan.state.late ? "border-danger/40" : ""}`}>
+            <span className="font-medium">Payment plan</span>
+            <span>{money(plan.installmentCents)} {PER[plan.frequency]}</span>
+            {plan.state.nextDue && <span className="text-muted">next {money(plan.state.nextDue.cents)} on {formatDate(plan.state.nextDue.dueOn)}</span>}
+            {plan.state.pastDueCents > 0 && <span className={`font-medium ${plan.state.late ? "text-danger" : "text-warn"}`}>{money(plan.state.pastDueCents)} behind</span>}
+            <span className="text-muted">{money(Math.max(0, plan.state.balanceCents))} left on plan</span>
+            {!plan.signed && <span className="rounded bg-warn-soft px-1.5 py-0.5 text-[11px] font-medium text-warn">Not signed</span>}
+            <Link className="ml-auto text-xs underline" href={`/billing/plans/${plan.id}`}>Open plan</Link>
+          </div>
+        )}
+        {collection && (
+          <div className="card flex flex-wrap items-center gap-x-4 gap-y-1 border-danger/40 px-4 py-2.5 text-[13px]">
+            <span className="font-medium text-danger">{collection.stage === "agency" ? `At collection agency: ${collection.agencyName}` : `In collections — ${STAGE_LABEL[collection.stage]}`}</span>
+            {collection.stage === "agency" && <span className="text-muted">Statements are on hold; the agency is collecting.</span>}
+            {collection.nextActionOn && <span className="text-muted">Follow up {formatDate(collection.nextActionOn)}</span>}
+            <Link className="ml-auto text-xs underline" href={`/billing/collections/${guarantorId}`}>Collection log</Link>
+          </div>
+        )}
+
         <div className="card overflow-hidden">
           <div className="flex flex-wrap items-center gap-x-3 gap-y-1 border-b border-line px-4 py-2.5">
             <div className="text-[13px] font-medium">Account of {guarantorName}</div>
@@ -156,6 +186,9 @@ export function LedgerTab(props: {
                   Text statement
                 </button>
               </>
+            )}
+            {canPost && !plan && aging.balance > 0 && collection?.stage !== "agency" && (
+              <button className="btn btn-sm" disabled={pending} onClick={() => setPlanOpen(true)}>Payment plan…</button>
             )}
             {notice && <span className="text-xs text-accent">{notice}</span>}
             <label className="ml-auto flex items-center gap-1.5 text-xs text-muted">
@@ -225,10 +258,28 @@ export function LedgerTab(props: {
             ))}
           </div>
           {closedThrough && <p className="mb-2 text-[11px] text-muted">Books closed through {formatDate(closedThrough)}.</p>}
-          {active === "payment" && <PaymentForm patientId={patientId} family={family} members={members} today={today} />}
+          {active === "payment" && (
+            <PaymentForm
+              patientId={patientId}
+              family={family}
+              members={members}
+              today={today}
+              plan={plan ? { dueNowCents: plan.state.pastDueCents + (plan.state.nextDue?.cents ?? 0), balanceCents: Math.max(0, plan.state.balanceCents), otherBalanceCents: aging.balance - Math.max(0, plan.state.balanceCents) } : null}
+            />
+          )}
           {active === "adjustment" && <AdjustmentForm patientId={patientId} family={family} today={today} />}
           {active === "refund" && <RefundForm patientId={patientId} family={family} today={today} credit={credit} />}
         </div>
+      )}
+      {planOpen && (
+        <PlanDialog
+          guarantorId={guarantorId}
+          guarantorName={guarantorName}
+          balanceCents={aging.balance}
+          pendingInsuranceCents={pendingInsuranceCents}
+          today={today}
+          onClose={() => setPlanOpen(false)}
+        />
       )}
     </div>
   );
@@ -253,7 +304,8 @@ function PatientSelect({ patientId, family }: { patientId: number; family: Membe
   );
 }
 
-function PaymentForm({ patientId, family, members, today }: { patientId: number; family: Member[]; members: MemberDebt[]; today: string }) {
+function PaymentForm({ patientId, family, members, today, plan }: { patientId: number; family: Member[]; members: MemberDebt[]; today: string; plan: { dueNowCents: number; balanceCents: number; otherBalanceCents: number } | null }) {
+  const [towardPlan, setTowardPlan] = useState<string | null>(null); // null = worked out from the amount
   const [source, setSource] = useState<"patient" | "insurance">("patient");
   const [method, setMethod] = useState("card");
   const [amount, setAmount] = useState("");
@@ -275,6 +327,7 @@ function PaymentForm({ patientId, family, members, today }: { patientId: number;
     }
   }, [cents, split, members, patientId]);
   const customSum = Object.values(custom).reduce((a, v) => a + (parseMoney(v) ?? 0), 0);
+  const planDefault = plan && source === "patient" && cents ? splitTowardPlan(cents, { planDueNowCents: plan.dueNowCents, planBalanceCents: plan.balanceCents, otherBalanceCents: plan.otherBalanceCents }) : 0;
 
   function submit(e: React.FormEvent) {
     e.preventDefault();
@@ -288,12 +341,14 @@ function PaymentForm({ patientId, family, members, today }: { patientId: number;
         receivedOn,
         split,
         custom: split === "custom" ? Object.entries(custom).map(([pid, a]) => ({ patientId: Number(pid), amount: a })) : undefined,
+        towardPlan: plan && source === "patient" ? (towardPlan ?? (planDefault / 100).toFixed(2)) : undefined,
       });
       setResult(r);
       if (r.ok) {
         setAmount("");
         setReference("");
         setCustom({});
+        setTowardPlan(null);
       }
     });
   }
@@ -382,6 +437,16 @@ function PaymentForm({ patientId, family, members, today }: { patientId: number;
           <div className={`text-right text-[12px] tabular-nums ${customSum === cents ? "text-accent" : "text-warn"}`}>
             {money(customSum)} of {money(cents)}
           </div>
+        </div>
+      )}
+
+      {plan && source === "patient" && (
+        <div className="rounded-md bg-accent-soft px-3 py-2 text-[12px]">
+          <label className="flex items-center gap-2" htmlFor="toward-plan">
+            <span className="flex-1">Toward payment plan <span className="text-muted">({money(plan.dueNowCents)} due, {money(plan.balanceCents)} left)</span></span>
+            <input id="toward-plan" className="input w-24 py-1 text-right" inputMode="decimal" value={towardPlan ?? (planDefault / 100).toFixed(2)} onChange={(e) => setTowardPlan(e.target.value)} />
+          </label>
+          {towardPlan == null && cents > 0 && <p className="mt-1 text-muted">The plan&apos;s installment first, then other charges, then paying the plan ahead.</p>}
         </div>
       )}
 

@@ -155,6 +155,13 @@
       "when": 1795466089610,
       "tag": "0021_online_payments",
       "breakpoints": true
+    },
+    {
+      "idx": 22,
+      "version": "7",
+      "when": 1795485256639,
+      "tag": "0022_payment_plans_collections",
+      "breakpoints": true
     }
   ]
 }

@@ -82,6 +82,7 @@ const patientInput = z.object({
   emailOk: z.literal("on").optional().transform((v) => v === "on"),
   statementByEmail: z.literal("on").optional().transform((v) => v === "on"),
   statementByText: z.literal("on").optional().transform((v) => v === "on"),
+  noFinanceCharges: z.literal("on").optional().transform((v) => v === "on"),
 });
 
 export async function createPatient(_prev: ActionResult | null, form: FormData): Promise<ActionResult> {
@@ -511,6 +512,8 @@ export async function reverseLedgerEntry(entryId: number): Promise<ActionResult>
           method: row.method,
           providerId: row.providerId,
           chartEntryId: row.chartEntryId,
+          paymentPlanId: row.paymentPlanId, // a reversed plan interest / late fee comes off the plan too
+          chargeRunId: row.chargeRunId,
           reversesId: row.id,
           createdBy: ctx.user.id,
         })
