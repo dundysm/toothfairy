@@ -83,17 +83,19 @@ export async function readSession() {
   return { db, user: row.user, practice: row.practice, sessionId: row.session.id };
 }
 
-export async function getContext(opts: { allowMustChange?: boolean } = {}) {
+export async function getContext(opts: { allowMustChange?: boolean; allowMfaSetup?: boolean } = {}) {
   const sess = await readSession();
   if (!sess) redirect("/login");
   const { db, user, practice } = sess;
   if (user.mustChangePassword && !opts.allowMustChange) redirect("/account?required=1");
+  // the practice requires two-step sign-in: nothing else until it's set up
+  if (practice.requireMfa && !user.mfaEnabledAt && !opts.allowMfaSetup) redirect("/account?mfa=required");
   const role = user.role as Role;
   return {
     db,
     practice,
     practiceId: practice.id,
-    user: { id: user.id, name: user.name, email: user.email, role, providerId: user.providerId },
+    user: { id: user.id, name: user.name, email: user.email, role, providerId: user.providerId, mfaEnabled: !!user.mfaEnabledAt },
     actor: user.name,
     sessionId: sess.sessionId,
     today: todayISO(practice.timezone),

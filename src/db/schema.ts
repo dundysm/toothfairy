@@ -79,6 +79,8 @@ export const practices = pgTable("practices", {
   collectionAfterDays: integer("collection_after_days").notNull().default(60),
   collectionMinCents: integer("collection_min_cents").notNull().default(2500),
   collectionLetters: jsonb("collection_letters").$type<Partial<import("../lib/collections").CollectionLetters>>(), // null = the built-in wording
+  // security: everyone must use two-step sign-in (an authenticator app code after the password)
+  requireMfa: boolean("require_mfa").notNull().default(false),
   createdAt: createdAt(),
 });
 
@@ -588,6 +590,12 @@ export const users = pgTable(
     failedAttempts: integer("failed_attempts").notNull().default(0),
     lockedUntil: timestamp("locked_until", { withTimezone: true }),
     lastLoginAt: timestamp("last_login_at", { withTimezone: true }),
+    // two-step sign-in: the authenticator app's shared secret, encrypted (src/lib/secret-box.ts)
+    mfaSecret: text("mfa_secret"),
+    mfaPendingSecret: text("mfa_pending_secret"), // being set up, not confirmed yet
+    mfaEnabledAt: timestamp("mfa_enabled_at", { withTimezone: true }),
+    mfaLastStep: integer("mfa_last_step"), // time step of the last code used: a code can't be used twice
+    mfaRecoveryHashes: jsonb("mfa_recovery_hashes").$type<string[]>().notNull().default([]), // SHA-256 of each unused recovery code
     createdAt: createdAt(),
   },
   (t) => [uniqueIndex("users_email").on(t.email)],
@@ -1553,4 +1561,22 @@ export const remittances = pgTable(
     createdAt: createdAt(),
   },
   (t) => [uniqueIndex("remittances_hash").on(t.practiceId, t.hash), index("remittances_practice").on(t.practiceId, t.createdAt)],
+);
+
+/**
+ * The step between password and session for someone with two-step sign-in:
+ * the cookie holds a random token (only its SHA-256 is stored), good for 10
+ * minutes and 5 tries.
+ */
+export const loginChallenges = pgTable(
+  "login_challenges",
+  {
+    id: text("id").primaryKey(), // sha256(token)
+    userId: integer("user_id").notNull().references(() => users.id),
+    next: text("next"), // where to go after
+    attempts: integer("attempts").notNull().default(0),
+    expiresAt: timestamp("expires_at", { withTimezone: true }).notNull(),
+    createdAt: createdAt(),
+  },
+  (t) => [index("login_challenges_user").on(t.userId)],
 );

@@ -35,6 +35,7 @@ async function Staff() {
       mustChangePassword: s.users.mustChangePassword,
       locked: sql<boolean>`coalesce(${s.users.lockedUntil} > now(), false)`,
       lastLoginAt: s.users.lastLoginAt,
+      mfa: sql<boolean>`${s.users.mfaEnabledAt} is not null`,
       // fully qualified on purpose: drizzle drops table prefixes in single-table selects
       activeSessions: sql<number>`(select count(*)::int from sessions ss where ss.user_id = "users"."id" and ss.revoked_at is null and ss.expires_at > now())`,
     })
@@ -45,6 +46,9 @@ async function Staff() {
   return (
     <StaffManager
       me={ctx.user.id}
+      requireMfa={ctx.practice.requireMfa}
+      canRequire={ctx.can("practice.manage")}
+      meMfa={ctx.user.mfaEnabled}
       staff={rows.map((r) => ({
         ...r,
         lastLoginAt: r.lastLoginAt?.toISOString() ?? null,

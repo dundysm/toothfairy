@@ -106,7 +106,7 @@ Status key: ✅ built · 🟡 partial · ⬜ not started
 | Feature | Status |
 |---|---|
 | Multi-tenant (every row scoped to a practice) | ✅ |
-| Auth, roles, per-action permissions, password policy, lockout, session timeouts (MFA still to do) | 🟡 |
+| Auth, roles, per-action permissions, password policy, lockout, session timeouts ✅ · two-step sign-in (authenticator app, recovery codes, owner can require it and reset it) ✅ · single sign-on (SAML / Google / Microsoft) ⬜ | ✅ |
 | Audit log (who viewed/changed what, when) — HIPAA | ✅ |
 | Encryption at rest + in transit, backups, point-in-time restore | ⬜ |
 | Data migration: Dentrix CSV import with mapping, dry run, undo, reconciliation ✅ · validated against a real Dentrix export ⬜ · outstanding claims, perio charts, images/documents ⬜ · Eaglesoft / Open Dental ⬜ | 🟡 |
@@ -135,7 +135,7 @@ Status key: ✅ built · 🟡 partial · ⬜ not started
 
 1. **Foundation** — schema, seed, patients, families, scheduler day view,
    odontogram charting, ledger. *(this pass)*
-2. ~~Auth, roles, audit viewer~~ (done), MFA, practice setup screens.
+2. ~~Auth, roles, audit viewer, MFA~~ (done: two-step sign-in with an authenticator app), practice setup screens.
 3. ~~Treatment plans + insurance estimates; fee schedules per plan~~ (done; still to do: frequency limits, waiting periods, tx-plan follow-up list).
 4. ~~Claims~~ (done: create, check, print, 837D, EOB posting, secondary, pre-auth; 835 ERA import and auto-posting; still to do: clearinghouse transmission, corrected claims, attachments).
 5. ~~Payments, statements, day sheet / end of day~~ (done: family split payments, receipts, voids, refunds, deposits, printed statement runs, day sheet with A/R proof, closing days; emailed and texted statements with online card payment (Stripe); payment plans with interest, late fees and signed agreements; monthly finance charges; collections work list, letters and agency hand-off; still to do: card-present terminal, card on file / autopay).

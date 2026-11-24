@@ -45,6 +45,11 @@ header for you). The same call posts payment plan interest and late fees as
 they come due (each charge once, however often it runs); without it, use
 Billing → Payment plans → Post, and statements post them before they're made.
 
+Two-step sign-in: set `TOOTHFAIRY_SECRET_KEY` (32+ random characters) so the
+authenticator-app secrets stored in the database are encrypted with your own
+key; production refuses to turn two-step sign-in on without it. Keep it safe:
+changing it means everyone sets their authenticator app up again.
+
 Texting: set `TWILIO_ACCOUNT_SID` and `TWILIO_AUTH_TOKEN` (and optionally
 `TWILIO_MESSAGING_SERVICE_SID`), enter the practice's texting number under
 Practice settings → Texting, and point the number's incoming-message webhook at
@@ -419,11 +424,18 @@ Colours are the `--brand-*` and `--nav-*` tokens in `src/app/globals.css`.
 - **Sign-in & roles** — email + password (scrypt), server-side sessions you
   can revoke, 60-min idle / 12-h absolute logoff, lockout after 5 failed
   attempts, one-time passwords for new staff, forced change on first sign-in.
+  **Two-step sign-in** (My account): an authenticator app code (TOTP) after
+  the password, set up with a QR code; ten one-time recovery codes (stored
+  hashed); a code works once, five wrong codes lock the account like wrong
+  passwords; the app secret is encrypted at rest. The owner can require it
+  for everyone (staff set it up at their next sign-in and can't do anything
+  else first) and reset it for someone who lost their phone.
   Six roles (owner, dentist, hygienist, assistant, front desk, billing) mapped
   to permissions in `src/lib/permissions.ts`; every server action checks its
   permission, pages show "no access" and hide controls the role can't use.
 - **Staff screen** — add staff, change role / provider link, reset password,
-  sign out everywhere, deactivate (history kept), role-permission matrix.
+  sign out everywhere, deactivate (history kept), role-permission matrix;
+  who uses two-step sign-in, require it for everyone, reset it.
 - **Audit log** — every sign-in (and failed attempt), patient record view, and
   change: who, what, when; filterable screen for owners.
 

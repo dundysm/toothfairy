@@ -169,6 +169,13 @@
       "when": 1795492478560,
       "tag": "0023_era",
       "breakpoints": true
+    },
+    {
+      "idx": 24,
+      "version": "7",
+      "when": 1795493336779,
+      "tag": "0024_mfa",
+      "breakpoints": true
     }
   ]
 }

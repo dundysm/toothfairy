@@ -2,6 +2,7 @@
 
 import { useActionState, useEffect, useRef, useState, useTransition } from "react";
 import { createStaff, resetStaffPassword, setStaffActive, signOutStaff, updateStaff, type StaffState } from "@/app/staff-actions";
+import { resetStaffMfa, setRequireMfa } from "@/app/mfa-actions";
 import { ROLE_LABEL, ROLE_PERMISSIONS, type Role } from "@/lib/permissions";
 
 type Staff = {
@@ -15,11 +16,12 @@ type Staff = {
   locked: boolean;
   lastLoginAt: string | null;
   activeSessions: number;
+  mfa: boolean;
 };
 
 const ROLES = Object.keys(ROLE_LABEL) as Role[];
 
-export function StaffManager({ me, staff, providers }: { me: number; staff: Staff[]; providers: { id: number; label: string }[] }) {
+export function StaffManager({ me, staff, providers, requireMfa, canRequire, meMfa }: { me: number; staff: Staff[]; providers: { id: number; label: string }[]; requireMfa: boolean; canRequire: boolean; meMfa: boolean }) {
   const [reveal, setReveal] = useState<{ name: string; password: string } | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [pending, start] = useTransition();
@@ -42,6 +44,27 @@ export function StaffManager({ me, staff, providers }: { me: number; staff: Staf
           {error} <button className="ml-2 underline" onClick={() => setError(null)}>dismiss</button>
         </div>
       )}
+
+      <div className="card flex flex-wrap items-center gap-x-4 gap-y-1 px-4 py-3 text-[13px]">
+        <div className="flex-1">
+          <div className="font-medium">Two-step sign-in {requireMfa ? "required for everyone" : "optional"}</div>
+          <div className="text-muted">
+            {staff.filter((u) => u.active && u.mfa).length} of {staff.filter((u) => u.active).length} active staff use an authenticator app.
+            {requireMfa ? " Anyone without it sets it up the next time they sign in." : " Requiring it means a stolen password alone can't open patient records."}
+          </div>
+        </div>
+        {canRequire && (
+          <button
+            className={`btn btn-sm ${requireMfa ? "" : "btn-primary"}`}
+            disabled={pending || (!requireMfa && !meMfa)}
+            title={!requireMfa && !meMfa ? "Turn it on for your own account first (My account)" : undefined}
+            onClick={() => run(async () => { const r = await setRequireMfa(!requireMfa); return r.ok ? { ok: true } : { ok: false, error: r.error }; }, requireMfa ? "Stop requiring two-step sign-in? People who set it up keep using it." : "Require two-step sign-in for everyone? Staff without it must set it up at their next sign-in.")}
+          >
+            {requireMfa ? "Stop requiring" : "Require for everyone"}
+          </button>
+        )}
+        {canRequire && !requireMfa && !meMfa && <span className="w-full text-[12px] text-muted">Turn it on for your own account first, on My account.</span>}
+      </div>
 
       <div className="card overflow-hidden">
         <table className="table">
@@ -76,6 +99,7 @@ export function StaffManager({ me, staff, providers }: { me: number; staff: Staf
                     <span className="chip bg-emerald-50 text-emerald-700">Active</span>
                   )}
                   {u.activeSessions > 0 && <div className="mt-0.5 text-[11px] text-muted">{u.activeSessions} signed-in session{u.activeSessions === 1 ? "" : "s"}</div>}
+                  <div className={`mt-0.5 text-[11px] ${u.mfa ? "text-emerald-700" : requireMfa && u.active ? "text-warn" : "text-muted"}`}>{u.mfa ? "Two-step on" : requireMfa ? "Two-step: sets up at next sign-in" : "Two-step off"}</div>
                 </td>
                 <td className="text-xs">{u.lastLoginAt ? new Date(u.lastLoginAt).toLocaleString() : "Never"}</td>
                 <td className="text-right whitespace-nowrap">
@@ -84,6 +108,9 @@ export function StaffManager({ me, staff, providers }: { me: number; staff: Staf
                       <button className="btn btn-sm" disabled={pending} onClick={() => run(() => resetStaffPassword(u.id), `Reset ${u.name}'s password? They'll be signed out and get a one-time password.`)}>Reset password</button>
                       {u.activeSessions > 0 && (
                         <button className="btn btn-sm" disabled={pending} onClick={() => run(() => signOutStaff(u.id))}>Sign out</button>
+                      )}
+                      {u.mfa && u.id !== me && (
+                        <button className="btn btn-sm" disabled={pending} onClick={() => run(async () => { const r = await resetStaffMfa(u.id); return r.ok ? { ok: true } : { ok: false, error: r.error }; }, `Reset ${u.name}'s two-step sign-in? Use this when they've lost their phone and recovery codes. They'll be signed out and set it up again.`)}>Reset two-step</button>
                       )}
                       {u.id !== me && (
                         <button className="btn btn-sm btn-danger" disabled={pending} onClick={() => run(() => setStaffActive(u.id, false), `Deactivate ${u.name}? They won't be able to sign in. Their history stays.`)}>Deactivate</button>
