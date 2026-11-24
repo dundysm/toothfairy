@@ -61,6 +61,15 @@ complaints, set `EMAIL_WEBHOOK_SECRET` and send the provider's notifications to
 SES notifications through SNS are understood as they are). Until SMTP is set,
 emails go to the dev outbox or fail with a clear error, same as texts.
 
+Online payments (text-to-pay): set `STRIPE_SECRET_KEY` and turn on Practice
+settings → Online payments. Point a Stripe webhook (checkout.session events) at
+`POST $TOOTHFAIRY_PUBLIC_URL/api/payments/stripe` and set
+`STRIPE_WEBHOOK_SECRET`; payments are also picked up when the patient returns
+from checkout, so a late webhook doesn't lose one. A practice with its own
+Stripe account (Connect) enters its `acct_…` id there. Until Stripe is set,
+development uses a test checkout page (no card, nothing charged) and production
+hides the Pay button. Refund a card payment in Stripe as well as voiding it here.
+
 Branding: the logo lives in `public/brand/` (source image, the sign-in emblem
 and the sidebar mark); `src/app/icon.png` / `apple-icon.png` are cut from it.
 Colours are the `--brand-*` and `--nav-*` tokens in `src/app/globals.css`.
@@ -293,6 +302,16 @@ Colours are the `--brand-*` and `--nav-*` tokens in `src/app/globals.css`.
   holder's birth date matches (five wrong tries lock it; links last 90 days),
   with a print button. "Email statement" on the ledger sends one now. Runs and
   ledgers show what was emailed and whether it was opened.
+- **Text-to-pay** — guarantors can also choose texted statements (needs text
+  consent): the same link by text ("View & pay"), threaded in Messages; a
+  number that texted STOP falls back to email or print. With online payments
+  on, the statement page has a Pay box (amount due, full balance or another
+  amount) that opens the card processor's checkout; card numbers never touch
+  Toothfairy and only the amount and practice name are sent. The payment posts
+  to the family ledger once (card, split oldest balance first, dated after any
+  closed day), the patient gets an email or text receipt, and staff see it on
+  the ledger, the day sheet, the run ("paid online") and a "Paid online" list
+  on Statements.
 - **Ledger** — family account; completing a procedure posts the charge;
   patient + insurance payments; credit/debit adjustments; append-only with
   reversals (reversing a procedure charge puts it back on the treatment plan);

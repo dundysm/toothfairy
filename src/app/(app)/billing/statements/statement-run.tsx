@@ -15,7 +15,7 @@ export function StatementRun({ candidates, today, defaultMessage, dueDays }: { c
   const [message, setMessage] = useState(defaultMessage);
   const [excluded, setExcluded] = useState<Set<number>>(new Set());
   const [error, setError] = useState<string | null>(null);
-  const [done, setDone] = useState<{ emailed: number; notEmailed: string[] } | null>(null);
+  const [done, setDone] = useState<{ sent: number; problems: string[] } | null>(null);
   const [pending, start] = useTransition();
 
   const min = parseMoney(minDue) ?? 0;
@@ -33,7 +33,7 @@ export function StatementRun({ candidates, today, defaultMessage, dueDays }: { c
   );
   const picked = eligible.filter((c) => !excluded.has(c.guarantorId));
   const total = picked.reduce((a, c) => a + c.amountDueCents, 0);
-  const toEmail = picked.filter((c) => c.delivery === "email").length;
+  const toSend = picked.filter((c) => c.delivery !== "print").length;
   const noAddress = picked.filter((c) => !c.hasAddress && c.delivery === "print").length;
 
   function run() {
@@ -41,10 +41,10 @@ export function StatementRun({ candidates, today, defaultMessage, dueDays }: { c
       const r = await runStatements({ guarantorIds: picked.map((c) => c.guarantorId), message });
       if (!r.ok) return setError(r.error);
       setError(null);
-      const printed = (r.count ?? 0) - (r.emailed ?? 0);
+      const printed = (r.count ?? 0) - (r.sent ?? 0);
       if (printed > 0) router.push(`/billing/statements/print?batch=${r.batch}`);
       else {
-        setDone({ emailed: r.emailed ?? 0, notEmailed: r.notEmailed ?? [] });
+        setDone({ sent: r.sent ?? 0, problems: r.problems ?? [] });
         router.refresh();
       }
     });
@@ -73,14 +73,14 @@ export function StatementRun({ candidates, today, defaultMessage, dueDays }: { c
             {pending ? "Generating…" : `Generate ${picked.length} statement${picked.length === 1 ? "" : "s"}`}
           </button>
           <span className="text-[11px] text-muted">{money(total)} due · payment due in {dueDays} days</span>
-          {picked.length > 0 && <span className="text-[11px] text-muted">{toEmail ? `${toEmail} by email · ` : ""}{picked.length - toEmail} to print</span>}
+          {picked.length > 0 && <span className="text-[11px] text-muted">{toSend ? `${toSend} by email or text · ` : ""}{picked.length - toSend} to print</span>}
         </div>
       </div>
       {error && <p className="px-4 pt-2 text-[13px] text-danger">{error}</p>}
       {done && (
         <div className="px-4 pt-2 text-[13px]" role="status">
-          <p className="text-accent">Emailed {done.emailed} statement{done.emailed === 1 ? "" : "s"}. Nothing to print.</p>
-          {done.notEmailed.map((n) => <p key={n} className="text-warn">{n}</p>)}
+          <p className="text-accent">Sent {done.sent} statement{done.sent === 1 ? "" : "s"} by email or text. Nothing to print.</p>
+          {done.problems.map((n) => <p key={n} className="text-warn">{n}</p>)}
         </div>
       )}
       {noAddress > 0 && <p className="px-4 pt-2 text-[12px] text-warn">{noAddress} account{noAddress === 1 ? " has" : "s have"} no complete mailing address — those statements will print without one.</p>}
@@ -125,8 +125,8 @@ export function StatementRun({ candidates, today, defaultMessage, dueDays }: { c
               <td className={`text-right tabular-nums ${c.over90Cents ? "text-danger" : "text-muted"}`}>{c.over90Cents ? money(c.over90Cents) : ""}</td>
               <td className="text-xs">{c.lastStatement ? formatDate(c.lastStatement) : "Never"}</td>
               <td className="text-xs">
-                {c.delivery === "email" ? <span className="chip bg-accent-soft text-accent">Email</span> : "Mail"}
-                {c.emailNote && <span className="ml-1 text-warn" title="This account chose emailed statements">({c.emailNote})</span>}
+                {c.delivery === "print" ? "Mail" : <span className="chip bg-accent-soft text-accent">{c.delivery === "email+text" ? "Email + text" : c.delivery === "email" ? "Email" : "Text"}</span>}
+                {c.deliveryNote && <span className="ml-1 text-warn" title="A way this account chose to get statements that won't work">({c.deliveryNote})</span>}
               </td>
             </tr>
           ))}

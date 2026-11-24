@@ -21,7 +21,7 @@ export default function RemindersPage() {
   );
 }
 
-const PURPOSE: Record<string, string> = { appointment_reminder: "Appointment reminder", recall_reminder: "Recall", confirmation: "Confirmed", manual: "Contact", treatment_followup: "Treatment follow-up", asap_offer: "Earlier-time offer", patient_text: "Patient text", auto_reply: "Automatic reply", statement: "Statement" };
+const PURPOSE: Record<string, string> = { appointment_reminder: "Appointment reminder", recall_reminder: "Recall", confirmation: "Confirmed", manual: "Contact", treatment_followup: "Treatment follow-up", asap_offer: "Earlier-time offer", patient_text: "Patient text", auto_reply: "Automatic reply", statement: "Statement", payment_receipt: "Payment receipt" };
 const CHANNEL: Record<string, string> = { sms: "Text", email: "Email", phone: "Call", letter: "Letter", in_person: "In person" };
 
 async function Reminders() {

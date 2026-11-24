@@ -1,8 +1,9 @@
-import { and, asc, desc, eq, gte, inArray, isNull, lt, lte, sql } from "drizzle-orm";
+import { and, asc, desc, eq, gte, inArray, isNotNull, isNull, lt, lte, sql } from "drizzle-orm";
 import { alias } from "drizzle-orm/pg-core";
 import { schema as s } from "@/db";
 import { ageAccount } from "@/lib/aging";
-import { emailBlocker, normalEmail } from "@/lib/email";
+import { emailBlocker, normalEmail, textBlocker } from "@/lib/email";
+import { toE164 } from "@/lib/recall";
 import { buildStatement } from "@/lib/statement";
 import type { Ctx } from "@/lib/session";
 
@@ -175,10 +176,10 @@ export type StatementCandidate = {
   amountDueCents: number;
   over90Cents: number;
   lastStatement: string | null;
-  /** how a statement run sends it: email when the account chose emailed statements and can get email */
-  delivery: "email" | "print";
-  /** chose email but it will be printed: why */
-  emailNote: string | null;
+  /** how a statement run sends it: the channels the account chose that can reach them, else print */
+  delivery: "email" | "text" | "email+text" | "print";
+  /** a chosen channel that won't work: why (e.g. "email bounced") */
+  deliveryNote: string | null;
 };
 
 /** Accounts that owe money, with what a statement would ask for. */
@@ -191,7 +192,7 @@ export async function statementCandidates(ctx: Ctx): Promise<StatementCandidate[
     .having(sql`sum(${s.ledgerEntries.amountCents}) > 0`);
   if (!balances.length) return [];
   const ids = balances.map((b) => b.guarantorId);
-  const [people, pending, last, entries, blocked] = await Promise.all([
+  const [people, pending, last, entries, blocked, optedOut] = await Promise.all([
     ctx.db.select().from(s.patients).where(and(eq(s.patients.practiceId, ctx.practiceId), inArray(s.patients.id, ids))),
     pendingInsuranceByGuarantor(ctx, ids),
     lastStatementDates(ctx, ids),
@@ -200,7 +201,9 @@ export async function statementCandidates(ctx: Ctx): Promise<StatementCandidate[
       .from(s.ledgerEntries)
       .where(and(eq(s.ledgerEntries.practiceId, ctx.practiceId), inArray(s.ledgerEntries.guarantorId, ids))),
     ctx.db.select({ email: s.emailSuppressions.email, reason: s.emailSuppressions.reason }).from(s.emailSuppressions).where(eq(s.emailSuppressions.practiceId, ctx.practiceId)),
+    ctx.db.select({ phone: s.smsConversations.phone }).from(s.smsConversations).where(and(eq(s.smsConversations.practiceId, ctx.practiceId), isNotNull(s.smsConversations.optedOutAt))),
   ]);
+  const stopped = new Set(optedOut.map((c) => c.phone));
   const suppressed = new Map(blocked.map((b) => [b.email, b]));
   const byG = new Map<number, typeof entries>();
   for (const e of entries) byG.set(e.guarantorId, [...(byG.get(e.guarantorId) ?? []), e]);
@@ -209,10 +212,13 @@ export async function statementCandidates(ctx: Ctx): Promise<StatementCandidate[
     .map((b) => {
       const p = byId.get(b.guarantorId)!;
       const pend = pending.get(b.guarantorId) ?? 0;
-      const blocker = p.statementByEmail ? emailBlocker(p, p.email ? (suppressed.get(normalEmail(p.email)) ?? null) : null) : null;
+      const mobile = toE164(p.phone);
+      const emailNo = p.statementByEmail ? emailBlocker(p, p.email ? (suppressed.get(normalEmail(p.email)) ?? null) : null) : null;
+      const textNo = p.statementByText ? textBlocker(p, mobile, !!mobile && stopped.has(mobile)) : null;
+      const ways = [p.statementByEmail && !emailNo ? "email" : null, p.statementByText && !textNo ? "text" : null].filter(Boolean);
       return {
-        delivery: p.statementByEmail && !blocker ? ("email" as const) : ("print" as const),
-        emailNote: blocker,
+        delivery: (ways.length ? ways.join("+") : "print") as StatementCandidate["delivery"],
+        deliveryNote: [emailNo, textNo].filter(Boolean).join("; ") || null, // each already says which ("email bounced", "texted STOP")
         guarantorId: b.guarantorId,
         name: `${p.lastName}, ${p.firstName}`,
         chartNo: p.chartNo,
@@ -247,7 +253,8 @@ export async function recentStatementBatches(ctx: Ctx, limit = 12) {
       totalDue: sql<number>`sum(${s.statements.amountDueCents})::int`,
       by: sql<string>`max(${s.users.name})`,
       firstId: sql<number>`min(${s.statements.id})::int`,
-      emailed: sql<number>`count(*) filter (where ${s.statements.method} = 'email')::int`,
+      sent: sql<number>`count(*) filter (where ${s.statements.method} <> 'print')::int`,
+      paid: sql<number>`(select count(distinct op.statement_id)::int from online_payments op where op.status = 'paid' and op.statement_id in (select st2.id from statements st2 where st2.batch is not distinct from ${s.statements.batch} and st2.practice_id = ${ctx.practiceId}))`,
       viewed: sql<number>`count(${s.statements.viewedAt})::int`,
     })
     .from(s.statements)
@@ -267,6 +274,7 @@ export function guarantorStatements(ctx: Ctx, guarantorId: number) {
       balanceCents: s.statements.balanceCents,
       method: s.statements.method,
       emailedTo: s.statements.emailedTo,
+      paidOnlineCents: sql<number>`(select coalesce(sum(op.amount_cents), 0)::int from online_payments op where op.statement_id = "statements"."id" and op.status = 'paid')`,
       viewedAt: sql<string | null>`${s.statements.viewedAt}::text`,
     })
     .from(s.statements)

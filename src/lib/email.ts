@@ -130,6 +130,19 @@ export const SUPPRESSION_LABEL: Record<"unsubscribe" | "bounce" | "complaint" | 
   manual: "was blocked by staff",
 };
 
+/** Why a patient can't be texted (null = they can). `mobile` is their number in E.164, if valid. */
+export function textBlocker(p: { textOk: boolean }, mobile: string | null, optedOut: boolean) {
+  if (!mobile) return "no mobile number";
+  if (optedOut) return "texted STOP";
+  if (!p.textOk) return "hasn't agreed to texts";
+  return null;
+}
+
+/** How a statement went out: print, email, text or email+text. */
+export function statementMethodLabel(method: string) {
+  return method === "email+text" ? "emailed and texted" : method === "email" ? "emailed" : method === "text" ? "texted" : "printed";
+}
+
 /** Why a patient can't be emailed (null = they can). */
 export function emailBlocker(p: { email: string | null; emailOk: boolean }, suppressed: { reason: keyof typeof SUPPRESSION_LABEL } | null) {
   if (!p.email?.trim()) return "no email on file";

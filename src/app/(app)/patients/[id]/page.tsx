@@ -25,7 +25,8 @@ import { ClaimsTab } from "./claims-tab";
 import { getUnbilled, listClaims } from "@/server/claims";
 import { guarantorStatements, pendingInsuranceByGuarantor } from "@/server/billing";
 import { findSuppression } from "@/db/email";
-import { emailBlocker, SUPPRESSION_LABEL } from "@/lib/email";
+import { SUPPRESSION_LABEL } from "@/lib/email";
+import { deliveryBlockers } from "@/db/estatements";
 import { openChargesByPatient } from "@/lib/allocate";
 import { listNotes, listPerioExams, listTemplates, proceduresOn } from "@/server/clinical";
 import { PerioTab } from "./perio-tab";
@@ -275,7 +276,10 @@ async function PatientView({ params, searchParams }: Pick<Props, "params" | "sea
             aging={ledger.aging}
             pendingInsuranceCents={(await pendingInsuranceByGuarantor(ctx, [guarantorId])).get(guarantorId) ?? 0}
             statements={await guarantorStatements(ctx, guarantorId)}
-            emailBlock={emailBlocker(guarantor, guarantor.email ? await findSuppression(ctx.db, ctx.practiceId, guarantor.email) : null)}
+            {...await (async () => {
+              const b = await deliveryBlockers(ctx.db, ctx.practiceId, guarantor);
+              return { emailBlock: b.email, textBlock: b.text };
+            })()}
             closedThrough={ctx.practice.closedThrough}
             today={ctx.today}
             guarantorName={`${guarantor.firstName} ${guarantor.lastName}`}

@@ -3,9 +3,10 @@
 import Link from "next/link";
 import { useActionState, useEffect, useMemo, useRef, useState, useTransition } from "react";
 import { reverseLedgerEntry } from "@/app/actions";
-import { emailStatementNow, generateStatement, postAdjustment, receivePayment, refundCredit, voidPayment, type BillingResult } from "@/app/billing-actions";
+import { generateStatement, sendStatementNow, postAdjustment, receivePayment, refundCredit, voidPayment, type BillingResult } from "@/app/billing-actions";
 import type { AgingBuckets } from "@/lib/aging";
 import { allocatePayment, type MemberDebt } from "@/lib/allocate";
+import { statementMethodLabel } from "@/lib/email";
 import { formatDate } from "@/lib/dates";
 import { money, parseMoney } from "@/lib/money";
 
@@ -45,16 +46,17 @@ export function LedgerTab(props: {
   entries: Entry[];
   aging: AgingBuckets;
   pendingInsuranceCents: number;
-  statements: { id: number; statementDate: string; amountDueCents: number; method: string; emailedTo: string | null; viewedAt: string | null }[];
-  /** why statements can't be emailed to the guarantor (null = they can) */
+  statements: { id: number; statementDate: string; amountDueCents: number; method: string; emailedTo: string | null; viewedAt: string | null; paidOnlineCents: number }[];
+  /** why statements can't be emailed / texted to the guarantor (null = they can) */
   emailBlock: string | null;
+  textBlock: string | null;
   closedThrough: string | null;
   today: string;
   guarantorName: string;
   canPost: boolean;
   canReverse: boolean;
 }) {
-  const { patientId, guarantorId, family, members, entries, aging, pendingInsuranceCents, statements, emailBlock, closedThrough, today, guarantorName, canPost, canReverse } = props;
+  const { patientId, guarantorId, family, members, entries, aging, pendingInsuranceCents, statements, emailBlock, textBlock, closedThrough, today, guarantorName, canPost, canReverse } = props;
   const credit = aging.balance < 0 ? -aging.balance : 0;
   const [mode, setMode] = useState<"payment" | "adjustment" | "refund">("payment");
   const [onlyThis, setOnlyThis] = useState(false);
@@ -93,11 +95,11 @@ export function LedgerTab(props: {
   }
 
   const [notice, setNotice] = useState<string | null>(null);
-  function emailIt() {
+  function sendIt(channel: "email" | "text") {
     start(async () => {
-      const r = await emailStatementNow({ guarantorId });
+      const r = await sendStatementNow({ guarantorId, channel });
       setError(r.ok ? null : r.error);
-      setNotice(r.ok ? "Statement emailed" : null);
+      setNotice(r.ok ? (channel === "email" ? "Statement emailed" : "Statement texted") : null);
     });
   }
 
@@ -137,7 +139,7 @@ export function LedgerTab(props: {
             <div className="text-[13px] font-medium">Account of {guarantorName}</div>
             <span className="text-xs text-muted">
               {lastStatement ? (
-                <>Last statement <Link className="underline" href={`/billing/statements/print?id=${lastStatement.id}`} target="_blank">{formatDate(lastStatement.statementDate)}</Link> ({money(lastStatement.amountDueCents)} due){lastStatement.method === "email" && <> · emailed{lastStatement.viewedAt ? `, opened ${formatDate(lastStatement.viewedAt.slice(0, 10))}` : ", not opened yet"}</>}</>
+                <>Last statement <Link className="underline" href={`/billing/statements/print?id=${lastStatement.id}`} target="_blank">{formatDate(lastStatement.statementDate)}</Link> ({money(lastStatement.amountDueCents)} due){lastStatement.method !== "print" && <> · {statementMethodLabel(lastStatement.method)}{lastStatement.viewedAt ? `, opened ${formatDate(lastStatement.viewedAt.slice(0, 10))}` : ", not opened yet"}</>}{lastStatement.paidOnlineCents > 0 && <> · {money(lastStatement.paidOnlineCents)} paid online</>}</>
               ) : (
                 "No statements yet"
               )}
@@ -146,9 +148,14 @@ export function LedgerTab(props: {
               <button className="btn btn-sm" disabled={pending} onClick={statement}>Print statement</button>
             )}
             {canPost && aging.balance > 0 && (
-              <button className="btn btn-sm" disabled={pending || !!emailBlock} title={emailBlock ? `Can't email: ${emailBlock}` : "Email a link to the statement (opened with the account holder's date of birth)"} onClick={emailIt}>
-                Email statement
-              </button>
+              <>
+                <button className="btn btn-sm" disabled={pending || !!emailBlock} title={emailBlock ? `Can't email: ${emailBlock}` : "Email a link to the statement (opened with the account holder's date of birth)"} onClick={() => sendIt("email")}>
+                  Email statement
+                </button>
+                <button className="btn btn-sm" disabled={pending || !!textBlock} title={textBlock ? `Can't text: ${textBlock}` : "Text a link to the statement (opened with the account holder's date of birth)"} onClick={() => sendIt("text")}>
+                  Text statement
+                </button>
+              </>
             )}
             {notice && <span className="text-xs text-accent">{notice}</span>}
             <label className="ml-auto flex items-center gap-1.5 text-xs text-muted">

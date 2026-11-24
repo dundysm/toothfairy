@@ -28,7 +28,7 @@ export type CommRow = {
 };
 
 const CHANNEL: Record<string, string> = { sms: "Text", email: "Email", phone: "Call", letter: "Letter", in_person: "In person" };
-const PURPOSE: Record<string, string> = { appointment_reminder: "Appointment reminder", recall_reminder: "Recall reminder", confirmation: "Confirmed appointment", manual: "Contact", treatment_followup: "Treatment follow-up", asap_offer: "Earlier-time offer", patient_text: "Patient text", auto_reply: "Automatic reply", statement: "Statement" };
+const PURPOSE: Record<string, string> = { appointment_reminder: "Appointment reminder", recall_reminder: "Recall reminder", confirmation: "Confirmed appointment", manual: "Contact", treatment_followup: "Treatment follow-up", asap_offer: "Earlier-time offer", patient_text: "Patient text", auto_reply: "Automatic reply", statement: "Statement", payment_receipt: "Payment receipt" };
 
 export function RecallPanel(props: {
   patient: ContactPatient;

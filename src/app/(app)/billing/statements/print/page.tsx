@@ -9,7 +9,7 @@ import { audit, getContext } from "@/lib/session";
 import { getStatements } from "@/server/billing";
 
 /*
- * Patient statements, one per page (see StatementDocument). A run's emailed
+ * Patient statements, one per page (see StatementDocument). A run's emailed/texted
  * statements are left out unless ?all=1.
  */
 
@@ -33,9 +33,9 @@ async function PrintStatements({ searchParams }: Pick<Props, "searchParams">) {
   if (!batch && !(Number.isInteger(id) && id > 0)) notFound();
   const all = await getStatements(ctx, batch ? { batch } : { id });
   if (!all.length) notFound();
-  const rows = batch && sp.all !== "1" ? all.filter((r) => r.statement.method !== "email") : all;
-  const emailed = all.length - rows.length;
-  const fellBack = batch ? rows.filter((r) => r.guarantor.statementByEmail && r.statement.method !== "email") : [];
+  const rows = batch && sp.all !== "1" ? all.filter((r) => r.statement.method === "print") : all;
+  const sentOnline = all.length - rows.length;
+  const fellBack = batch ? rows.filter((r) => (r.guarantor.statementByEmail || r.guarantor.statementByText) && r.statement.method === "print") : [];
   await audit(ctx, "print", "statements", rows.length === 1 ? rows[0].statement.id : null, { count: rows.length, batch });
 
   return (
@@ -44,18 +44,18 @@ async function PrintStatements({ searchParams }: Pick<Props, "searchParams">) {
         <Link href="/billing/statements" className="text-xs text-muted hover:underline">← Statements</Link>
         <span className="text-xs text-muted">
           {rows.length} statement{rows.length === 1 ? "" : "s"} to print
-          {emailed > 0 && (
+          {sentOnline > 0 && (
             <>
-              {" "}· {emailed} emailed (<Link className="underline" href={`/billing/statements/print?batch=${batch}&all=1`}>print those too</Link>)
+              {" "}· {sentOnline} sent by email or text (<Link className="underline" href={`/billing/statements/print?batch=${batch}&all=1`}>print those too</Link>)
             </>
           )}
         </span>
         {rows.length > 0 && <div className="ml-auto"><PrintButton /></div>}
       </div>
-      {!rows.length && <p className="card p-6 text-center text-[13px] text-muted">Every statement in this run was emailed. Nothing to print.</p>}
+      {!rows.length && <p className="card p-6 text-center text-[13px] text-muted">Every statement in this run was sent by email or text. Nothing to print.</p>}
       {fellBack.length > 0 && (
         <p className="mb-4 rounded-md bg-warn-soft px-3 py-2 text-[12px] text-warn print:hidden">
-          Chose emailed statements but couldn&apos;t be emailed, so they&apos;re printed here: {fellBack.map((r) => `${r.guarantor.firstName} ${r.guarantor.lastName}`).join(", ")}. Check their email address on Patient info.
+          Chose emailed or texted statements but couldn&apos;t get them, so they&apos;re printed here: {fellBack.map((r) => `${r.guarantor.firstName} ${r.guarantor.lastName}`).join(", ")}. Check their email, mobile number and text consent on Patient info.
         </p>
       )}
       <div className="flex flex-col gap-6 print:gap-0">

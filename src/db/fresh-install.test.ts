@@ -121,6 +121,12 @@ describe("fresh install", () => {
       (select count(*)::int from patients p join email_suppressions e on e.email = lower(trim(p.email)) and e.practice_id = p.practice_id where p.email_ok) "stillOk",
       (select email_from_address from practices order by id limit 1) "from"`);
     expect(email).toEqual({ estatements: 6, bounced: 1, unsubscribed: 1, stillOk: 0, from: "hello@demo-family-dental.test" });
+    // text-to-pay demo: payments on, accounts with text consent get statements by text
+    const ttp = await one<{ on: boolean; texters: number; noConsent: number }>(sql`select
+      (select online_payments_enabled from practices order by id limit 1) "on",
+      (select count(*)::int from patients where statement_by_text) texters,
+      (select count(*)::int from patients where statement_by_text and not text_ok) "noConsent"`);
+    expect(ttp).toEqual({ on: true, texters: 3, noConsent: 0 });
     const unsubLinks = await one<{ n: number }>(sql`select count(*)::int n from communications where channel = 'email' and status = 'sent' and unsubscribe_hash is null`);
     expect(unsubLinks.n).toBe(0);
   }, 120_000);

@@ -66,6 +66,9 @@ export const practices = pgTable("practices", {
   emailFromName: text("email_from_name"), // null = the practice name
   emailFromAddress: text("email_from_address"), // must be an address the email provider lets this server send as
   emailReplyTo: text("email_reply_to"),
+  // online payments (statement links get a Pay button). The card processor is set on the server; a practice with its own Stripe account sets its id here.
+  onlinePaymentsEnabled: boolean("online_payments_enabled").notNull().default(false),
+  paymentsAccountId: text("payments_account_id"), // Stripe Connect account (acct_…); null = the server's own Stripe account
   createdAt: createdAt(),
 });
 
@@ -248,6 +251,7 @@ export const patients = pgTable(
     textOk: boolean("text_ok").notNull().default(false),
     emailOk: boolean("email_ok").notNull().default(true),
     statementByEmail: boolean("statement_by_email").notNull().default(false), // guarantors: email statements (a secure link) instead of mailing them
+    statementByText: boolean("statement_by_text").notNull().default(false), // guarantors: text the statement link (needs text consent)
     // how they found us: a source, and the patient or doctor who sent them
     referralSource: text("referral_source"), // see REFERRAL_SOURCES in src/lib/referrals.ts
     referredByPatientId: integer("referred_by_patient_id").references((): AnyPgColumn => patients.id),
@@ -464,6 +468,7 @@ export const statements = pgTable(
     method: text("method").notNull().default("print"), // print | email
     // emailed statements: a link to /s/<token>, opened with the guarantor's birth date
     emailedTo: text("emailed_to"),
+    textedTo: text("texted_to"),
     viewTokenHash: text("view_token_hash").unique(),
     viewSessionHash: text("view_session_hash"),
     viewAttempts: integer("view_attempts").notNull().default(0),
@@ -710,7 +715,7 @@ export const patientRecalls = pgTable(
 );
 
 export const commChannel = pgEnum("comm_channel", ["sms", "email", "phone", "letter", "in_person"]);
-export const commPurpose = pgEnum("comm_purpose", ["appointment_reminder", "recall_reminder", "confirmation", "manual", "treatment_followup", "asap_offer", "patient_text", "auto_reply", "statement"]);
+export const commPurpose = pgEnum("comm_purpose", ["appointment_reminder", "recall_reminder", "confirmation", "manual", "treatment_followup", "asap_offer", "patient_text", "auto_reply", "statement", "payment_receipt"]);
 export const commStatus = pgEnum("comm_status", ["queued", "sent", "failed", "logged", "delivered", "received"]);
 
 /**
@@ -745,6 +750,36 @@ export const smsConversations = pgTable(
  * address bounced for good, or they marked an email as spam. Removing the row
  * (staff, when the patient asks or the address is fixed) allows email again.
  */
+/**
+ * A patient paying a statement online. Created when they press Pay (pending),
+ * marked paid when the card processor says so (its webhook, or the patient
+ * coming back from checkout), which posts the payment to the ledger once.
+ */
+export const onlinePayments = pgTable(
+  "online_payments",
+  {
+    id: serial("id").primaryKey(),
+    practiceId: integer("practice_id").notNull().references(() => practices.id),
+    guarantorId: integer("guarantor_id").notNull().references((): AnyPgColumn => patients.id),
+    statementId: integer("statement_id").references((): AnyPgColumn => statements.id),
+    amountCents: integer("amount_cents").notNull(),
+    status: text("status", { enum: ["pending", "paid", "expired", "failed"] }).notNull().default("pending"),
+    processor: text("processor").notNull(), // stripe | dev
+    sessionId: text("session_id").unique(), // the processor's checkout session
+    processorPaymentId: text("processor_payment_id"), // Stripe payment intent
+    cardBrand: text("card_brand"),
+    cardLast4: text("card_last4"),
+    successUrl: text("success_url").notNull(),
+    cancelUrl: text("cancel_url").notNull(),
+    paymentId: integer("payment_id").references((): AnyPgColumn => payments.id), // the ledger payment it became
+    payerIp: text("payer_ip"),
+    error: text("error"),
+    createdAt: createdAt(),
+    paidAt: timestamp("paid_at", { withTimezone: true }),
+  },
+  (t) => [index("online_payments_guarantor").on(t.guarantorId), index("online_payments_practice_at").on(t.practiceId, t.createdAt)],
+);
+
 export const emailSuppressions = pgTable(
   "email_suppressions",
   {

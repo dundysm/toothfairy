@@ -9,8 +9,8 @@ import { NextResponse, type NextRequest } from "next/server";
 // /c/<token>: appointment confirm links in patient reminders. /api/reminders: cron (checks its own secret).
 // /api/sms: the SMS provider's webhooks (each request's signature is checked).
 // /u and /api/email/unsubscribe: email unsubscribe links. /api/email/events: provider webhook (checks EMAIL_WEBHOOK_SECRET).
-// /s: emailed statements (birth-date check).
-const PUBLIC = ["/login", "/setup", "/c", "/api/reminders", "/api/sms", "/api/email", "/book", "/forms", "/u", "/s"]; // /book: online booking, /forms: patient forms (birth-date check)
+// /s: emailed/texted statements (birth-date check). /pay: the test checkout (development only). /api/payments: Stripe's webhook (signature-checked).
+const PUBLIC = ["/login", "/setup", "/c", "/api/reminders", "/api/sms", "/api/email", "/api/payments", "/book", "/forms", "/u", "/s", "/pay"]; // /book: online booking, /forms: patient forms (birth-date check)
 
 export function proxy(req: NextRequest) {
   const { pathname, search } = req.nextUrl;

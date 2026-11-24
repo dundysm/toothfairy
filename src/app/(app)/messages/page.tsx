@@ -163,6 +163,7 @@ const OUT_LABEL: Record<string, string> = {
   asap_offer: "Earlier-time offer",
   auto_reply: "Automatic reply",
   statement: "Statement",
+  payment_receipt: "Payment receipt",
 };
 
 function Bubble({ m, convPatientId, tz }: { m: ThreadMessage; convPatientId: number | null; tz: string }) {
