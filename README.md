@@ -198,6 +198,21 @@ Colours are the `--brand-*` and `--nav-*` tokens in `src/app/globals.css`.
   pre-authorizations from a treatment plan; outstanding claims + insurance
   aging. Practice settings hold billing identity (NPI, EIN, address) and
   provider NPIs.
+- **ERA (835) auto-posting** — Claims → ERAs: load the 835 files your
+  clearinghouse gives you (drag and drop, several at once; a file loaded twice
+  is skipped). Each payment (check or EFT) lists its claims, matched by the
+  claim number the 837 sends and, line by line, by the line ID each 837 line
+  now carries (or code and date). Clean claims post in one click: insurance
+  payment dated the payment date (or the first open day) with the trace
+  number, contractual write-offs (CO / PI), deductible, patient share, and
+  denial reasons in plain words (CARC codes). A claim the payer reversed, one
+  from another system, a line the payer left out, claim-level adjustments on
+  a multi-line claim, negative amounts, or a claim billed to a different
+  carrier are held with the reason. The payment is checked against the claims
+  and provider-level adjustments (interest, recoveries), which are shown but
+  posted by hand. Claims show which ERA paid them; undoing a payment puts the
+  claim back on its ERA. In development, "Make a test ERA" writes one for some
+  outstanding claims.
 - **Perio chart** — six sites per tooth: probing depth, recession (negative
   for overgrowth), bleeding, suppuration, plaque, mobility, furcation, missing
   and implant teeth. Type along the standard probing path (1→16 facial, 16→1

@@ -157,7 +157,12 @@ async function ClaimView({ params }: Pick<Props, "params">) {
               ))}
             </tbody>
           </table>
-          {c.paymentReference && <p className="px-4 py-2 text-xs text-muted">Reference: {c.paymentReference}</p>}
+          {(c.paymentReference || c.remittanceId) && (
+            <p className="px-4 py-2 text-xs text-muted">
+              {c.paymentReference && <>Reference: {c.paymentReference}</>}
+              {c.remittanceId && <>{c.paymentReference ? " · " : ""}Posted from <Link className="underline" href={`/claims/era/${c.remittanceId}`}>ERA #{c.remittanceId}</Link></>}
+            </p>
+          )}
         </section>
       )}
 

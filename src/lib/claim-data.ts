@@ -17,6 +17,7 @@ export type Person = {
 
 export type ClaimLineData = {
   lineNo: number;
+  lineId?: number; // our claim line id: sent as the line item control number (REF*6R) so the ERA matches each line back
   code: string;
   description: string;
   treatmentArea: "mouth" | "tooth" | "surface" | "quadrant" | "arch";

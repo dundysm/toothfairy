@@ -445,6 +445,7 @@ export const payments = pgTable(
     // the part of this payment that counts toward the account's payment plan
     paymentPlanId: integer("payment_plan_id").references((): AnyPgColumn => paymentPlans.id),
     planCents: integer("plan_cents").notNull().default(0),
+    remittanceId: integer("remittance_id").references((): AnyPgColumn => remittances.id), // insurance payments posted from an ERA
     voidedAt: timestamp("voided_at", { withTimezone: true }),
     voidedBy: integer("voided_by").references((): AnyPgColumn => users.id),
     voidReason: text("void_reason"),
@@ -534,6 +535,7 @@ export const claims = pgTable(
     sentAt: timestamp("sent_at", { withTimezone: true }),
     paidOn: date("paid_on"),
     paymentReference: text("payment_reference"), // check / EFT trace number
+    remittanceId: integer("remittance_id").references((): AnyPgColumn => remittances.id), // posted from this ERA (835)
     note: text("note"),
     createdAt: createdAt(),
   },
@@ -1520,4 +1522,35 @@ export const collectionEvents = pgTable(
     createdAt: createdAt(),
   },
   (t) => [index("collection_events_account").on(t.accountId)],
+);
+
+// ---------------------------------------------------------------- electronic remittance (ERA / 835)
+
+/**
+ * One payment from an insurance company as described by an 835 file: the
+ * check or EFT, and what it paid on each claim. A file can hold several.
+ * The parsed remittance is kept (data); what each claim would post is worked
+ * out against the claims as they stand when someone looks at it, and a claim
+ * posted from it points back here (claims.remittance_id).
+ */
+export const remittances = pgTable(
+  "remittances",
+  {
+    id: serial("id").primaryKey(),
+    practiceId: integer("practice_id").notNull().references(() => practices.id),
+    fileName: text("file_name").notNull(),
+    hash: text("hash").notNull(), // SHA-256 of the transaction text: the same remittance can't be loaded twice
+    payerName: text("payer_name"),
+    payerId: text("payer_id"),
+    traceNumber: text("trace_number"), // check number or EFT trace (TRN02)
+    method: text("method"), // ACH, CHK, NON (no money: denials only), ...
+    paymentCents: integer("payment_cents").notNull(),
+    paymentDate: date("payment_date"),
+    claimCount: integer("claim_count").notNull(),
+    data: jsonb("data").$type<import("../lib/x12-835").Remittance>().notNull(),
+    status: text("status", { enum: ["open", "done"] }).notNull().default("open"),
+    uploadedBy: integer("uploaded_by").references(() => users.id),
+    createdAt: createdAt(),
+  },
+  (t) => [uniqueIndex("remittances_hash").on(t.practiceId, t.hash), index("remittances_practice").on(t.practiceId, t.createdAt)],
 );

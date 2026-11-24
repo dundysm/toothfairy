@@ -6,6 +6,8 @@ import { NoAccess } from "@/components/no-access";
 import { formatDate } from "@/lib/dates";
 import { money } from "@/lib/money";
 import { getContext } from "@/lib/session";
+import { and, eq, sql } from "drizzle-orm";
+import { schema as s } from "@/db";
 import { getUnbilled, insuranceAging, listClaims } from "@/server/claims";
 import { BillAllButton } from "./bill-all-button";
 
@@ -39,6 +41,7 @@ async function Claims({ searchParams }: { searchParams: PageProps<"/claims">["se
   const all = await listClaims(ctx);
   const unbilled = await getUnbilled(ctx);
   const aging = insuranceAging(all);
+  const [{ openEras }] = await ctx.db.select({ openEras: sql<number>`count(*)::int` }).from(s.remittances).where(and(eq(s.remittances.practiceId, ctx.practiceId), eq(s.remittances.status, "open")));
   const claimsOnly = all.filter((c) => c.kind === "claim");
   const counts = {
     outstanding: claimsOnly.filter((c) => ["sent", "accepted"].includes(c.status)).length,
@@ -89,6 +92,9 @@ async function Claims({ searchParams }: { searchParams: PageProps<"/claims">["se
             {v.label} <span className="ml-0.5 text-xs opacity-60">{counts[v.key]}</span>
           </Link>
         ))}
+        <Link href="/claims/era" className="ml-auto border-b-2 border-transparent px-3 py-2 text-[13px] font-medium text-muted hover:text-ink">
+          ERAs {openEras > 0 && <span className="ml-0.5 rounded bg-warn-soft px-1 text-[11px] text-warn">{openEras}</span>}
+        </Link>
       </nav>
 
       {view === "unbilled" ? (

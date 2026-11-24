@@ -150,6 +150,7 @@ export function generate837D(claims: ClaimData[], o: EnvelopeOptions): string {
         S("TOO", "JP", clean(l.tooth, 2), surf.length ? surf.slice(0, 5).join(":") : "");
       }
       if (l.serviceDate && c.kind === "claim") S("DTP", "472", "D8", d8(l.serviceDate));
+      if (l.lineId != null) S("REF", "6R", String(l.lineId)); // line item control number, echoed back on the ERA
       if (c.otherCoverage && l.priorPaidCents != null) {
         S("SVD", clean(c.otherCoverage.payerId, 80), amt(l.priorPaidCents), `AD:${clean(l.code, 48)}`, "", "1");
       }

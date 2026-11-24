@@ -162,6 +162,13 @@
       "when": 1795485256639,
       "tag": "0022_payment_plans_collections",
       "breakpoints": true
+    },
+    {
+      "idx": 23,
+      "version": "7",
+      "when": 1795492478560,
+      "tag": "0023_era",
+      "breakpoints": true
     }
   ]
 }

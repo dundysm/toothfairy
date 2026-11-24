@@ -10,6 +10,7 @@ import { estimate } from "@/lib/estimate";
 import { parseMoney } from "@/lib/money";
 import { assertOpen, audit, requirePermission, type Ctx } from "@/lib/session";
 import { getClaim, getUnbilled } from "@/server/claims";
+import { postClaimLines } from "@/db/claim-posting";
 import { estimateEntries, getCoverageInputs, getPlans } from "@/server/plans";
 
 export type ClaimResult = { ok: true; id?: number; ids?: number[]; count?: number } | { ok: false; error: string; issues?: string[] };
@@ -204,52 +205,18 @@ export async function postClaimPayment(input: { claimId: number; paidOn: string;
     const method = z.enum(["eft", "check", "card", "other"]).default("eft").parse(input.method || undefined);
     assertOpen(ctx, paidOn);
     const lines = z.array(lineInput).parse(input.lines);
-
-    const dbLines = await ctx.db.select().from(s.claimLines).where(eq(s.claimLines.claimId, c.id));
-    const byId = new Map(dbLines.map((l) => [l.id, l]));
-    const posted = lines.map((l) => {
-      const dl = byId.get(l.lineId);
-      if (!dl) throw new Error("Line not on this claim");
-      const paid = cents(l.paid, `${dl.code} paid`);
-      const writeoff = cents(l.writeoff, `${dl.code} write-off`);
-      const deductible = cents(l.deductible, `${dl.code} deductible`);
-      const prior = dl.priorPaidCents ?? 0;
-      if (paid + writeoff + prior > dl.feeCents) throw new Error(`${dl.code}: paid + write-off is more than the ${(dl.feeCents / 100).toFixed(2)} fee`);
-      return { dl, paid, writeoff, deductible, denialReason: l.denialReason || null };
+    const dbLines = await ctx.db.select({ id: s.claimLines.id, code: s.claimLines.code }).from(s.claimLines).where(eq(s.claimLines.claimId, c.id));
+    const codeOf = new Map(dbLines.map((l) => [l.id, l.code]));
+    const r = await postClaimLines(ctx.db, ctx.practiceId, ctx.user.id, c.id, {
+      paidOn,
+      reference,
+      method,
+      lines: lines.map((l) => {
+        const code = codeOf.get(l.lineId) ?? "Line";
+        return { lineId: l.lineId, paid: cents(l.paid, `${code} paid`), writeoff: cents(l.writeoff, `${code} write-off`), deductible: cents(l.deductible, `${code} deductible`), denialReason: l.denialReason || null };
+      }),
     });
-    if (posted.length !== dbLines.length) throw new Error("Enter every line on the claim (0 if nothing was paid)");
-    const totalPaid = posted.reduce((a, p) => a + p.paid, 0);
-    const totalWriteoff = posted.reduce((a, p) => a + p.writeoff, 0);
-    const denied = totalPaid === 0 && posted.every((p) => p.denialReason);
-
-    const [patient] = await ctx.db.select().from(s.patients).where(eq(s.patients.id, c.patientId));
-    const [carrier] = await ctx.db.select().from(s.carriers).where(eq(s.carriers.id, c.carrierId));
-    await ctx.db.transaction(async (tx) => {
-      for (const p of posted) {
-        await tx
-          .update(s.claimLines)
-          .set({ paidCents: p.paid, writeoffCents: p.writeoff, deductibleCents: p.deductible, denialReason: p.denialReason })
-          .where(eq(s.claimLines.id, p.dl.id));
-        if (c.ordinal === 1) {
-          await tx.update(s.chartEntries).set({ insEstimateCents: p.paid, dedAppliedCents: p.deductible }).where(eq(s.chartEntries.id, p.dl.chartEntryId));
-        }
-      }
-      const guarantorId = patient.guarantorId ?? patient.id;
-      const base = { practiceId: ctx.practiceId, patientId: patient.id, guarantorId, postedOn: paidOn, claimId: c.id, providerId: c.providerId, createdBy: ctx.user.id };
-      if (totalPaid > 0) {
-        // the check / EFT itself, so it can go on a deposit
-        const [pay] = await tx
-          .insert(s.payments)
-          .values({ practiceId: ctx.practiceId, source: "insurance", guarantorId, carrierId: carrier.id, claimId: c.id, method, reference, amountCents: totalPaid, receivedOn: paidOn, createdBy: ctx.user.id })
-          .returning({ id: s.payments.id });
-        await tx.insert(s.ledgerEntries).values({ ...base, kind: "insurance_payment", amountCents: -totalPaid, description: `${carrier.name} payment — claim #${c.id}`, method, reference, paymentId: pay.id });
-      }
-      if (totalWriteoff > 0) {
-        await tx.insert(s.ledgerEntries).values({ ...base, kind: "adjustment", amountCents: -totalWriteoff, description: `Insurance write-off — claim #${c.id}` });
-      }
-      await tx.update(s.claims).set({ status: denied ? "denied" : "paid", paidOn, paymentReference: reference }).where(eq(s.claims.id, c.id));
-    });
-    await audit(ctx, denied ? "deny" : "post_payment", "claim", c.id, { paidCents: totalPaid, writeoffCents: totalWriteoff });
+    await audit(ctx, r.denied ? "deny" : "post_payment", "claim", c.id, { paidCents: r.paidCents, writeoffCents: r.writeoffCents });
     refresh();
     return { ok: true };
   } catch (e) {
@@ -300,7 +267,7 @@ export async function undoClaimPayment(claimId: number): Promise<ClaimResult> {
         await tx.update(s.claimLines).set({ paidCents: null, writeoffCents: null, deductibleCents: null, denialReason: null }).where(eq(s.claimLines.id, l.id));
         if (c.ordinal === 1) await tx.update(s.chartEntries).set({ insEstimateCents: l.expectedCents }).where(eq(s.chartEntries.id, l.chartEntryId));
       }
-      await tx.update(s.claims).set({ status: "sent", paidOn: null, paymentReference: null }).where(eq(s.claims.id, c.id));
+      await tx.update(s.claims).set({ status: "sent", paidOn: null, paymentReference: null, remittanceId: null }).where(eq(s.claims.id, c.id));
     });
     await audit(ctx, "undo_payment", "claim", c.id);
     refresh();

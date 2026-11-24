@@ -191,6 +191,7 @@ export async function getClaim(ctx: Ctx, claimId: number) {
     otherCoverage,
     lines: lines.map((l, i) => ({
       lineNo: i + 1,
+      lineId: l.line.id,
       code: l.line.code,
       description: l.line.description,
       treatmentArea: l.treatmentArea,
