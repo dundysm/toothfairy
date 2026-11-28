@@ -11,7 +11,7 @@
 
 <p align="center">
   <a href="https://dundysm.github.io/toothfairy/">Website</a> ·
-  <a href="#try-it-in-three-commands">Try it</a> ·
+  <a href="#try-it-on-your-computer">Try it</a> ·
   <a href="docs/FEATURES.md">Everything it does</a> ·
   <a href="https://github.com/dundysm/toothfairy/issues/new?template=alpha-feedback.md">Send feedback</a>
 </p>
@@ -21,7 +21,7 @@
 
 ![The day schedule: four chairs, provider hours and daily production goals](site/screenshots/schedule.png)
 
-## Try it in three commands
+## Try it on your computer
 
 You need [Node.js](https://nodejs.org) 20.9 or newer and Git. No database to
 install: Toothfairy runs Postgres inside the app (PGlite) and loads a demo
