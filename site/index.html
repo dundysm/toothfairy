@@ -1,0 +1,351 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Toothfairy — dental practice management</title>
+<meta name="description" content="Toothfairy is a dental practice management system built to replace Dentrix end to end: scheduling, charting, perio, imaging, treatment plans, billing, insurance claims and ERAs. Now in alpha.">
+<meta property="og:title" content="Toothfairy — dental practice management">
+<meta property="og:description" content="Scheduling, charting, perio, imaging, treatment plans, billing and insurance in one system. Now in alpha.">
+<meta property="og:image" content="https://dundysm.github.io/toothfairy/screenshots/schedule.png">
+<meta property="og:type" content="website">
+<link rel="icon" href="favicon.png">
+<style>
+  :root {
+    --nav: #040214;
+    --nav-2: #120b3a;
+    --violet: #5b45c7;
+    --violet-2: #7c68e0;
+    --violet-soft: #efecfb;
+    --ink: #14121f;
+    --muted: #5c5a6b;
+    --line: #e4e2ec;
+    --bg: #f6f6f9;
+    --card: #ffffff;
+    --code-bg: #0d0a24;
+    --warn-bg: #fff6e6;
+    --warn-ink: #8a5300;
+    --radius: 14px;
+  }
+  @media (prefers-color-scheme: dark) {
+    :root:not([data-theme="light"]) {
+      --ink: #ecebf5;
+      --muted: #a9a7bb;
+      --line: #2a2640;
+      --bg: #0b0918;
+      --card: #141127;
+      --violet-soft: #221c48;
+      --warn-bg: #2b2210;
+      --warn-ink: #f2c36b;
+    }
+  }
+  :root[data-theme="dark"] {
+    --ink: #ecebf5; --muted: #a9a7bb; --line: #2a2640; --bg: #0b0918; --card: #141127;
+    --violet-soft: #221c48; --warn-bg: #2b2210; --warn-ink: #f2c36b;
+  }
+  * { box-sizing: border-box; }
+  html { scroll-behavior: smooth; }
+  body {
+    margin: 0; background: var(--bg); color: var(--ink);
+    font: 16px/1.6 ui-sans-serif, system-ui, -apple-system, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
+    -webkit-font-smoothing: antialiased;
+  }
+  a { color: var(--violet-2); }
+  img { max-width: 100%; display: block; }
+  .wrap { max-width: 1160px; margin: 0 auto; padding: 0 16px; }
+
+  /* top bar */
+  .top { background: var(--nav); color: #fff; position: sticky; top: 0; z-index: 10; border-bottom: 1px solid #1d1740; }
+  .top .wrap { display: flex; align-items: center; gap: 16px; height: 60px; }
+  .brand { display: flex; align-items: center; gap: 10px; color: #fff; text-decoration: none; font-weight: 650; font-size: 18px; }
+  .brand img { width: 34px; height: 34px; border-radius: 8px; object-fit: cover; }
+  .top nav { margin-left: auto; display: flex; gap: 20px; align-items: center; font-size: 15px; }
+  .top nav a { color: #cfc9f3; text-decoration: none; }
+  .top nav a:hover { color: #fff; }
+  .top nav .gh { border: 1px solid #3b3270; padding: 6px 12px; border-radius: 999px; color: #fff; }
+  @media (max-width: 640px) { .top nav .hide-sm { display: none; } }
+
+  /* hero */
+  .hero { background: radial-gradient(1200px 500px at 70% -10%, #2a1f78 0%, transparent 60%), linear-gradient(180deg, var(--nav) 0%, var(--nav-2) 100%); color: #fff; padding: 64px 0 0; overflow: hidden; }
+  .hero-grid { display: grid; grid-template-columns: 1.1fr 0.9fr; gap: 32px; align-items: center; }
+  .badge { display: inline-flex; align-items: center; gap: 8px; font-size: 13px; font-weight: 600; letter-spacing: .02em; color: #e3ddff; background: rgba(124, 104, 224, .18); border: 1px solid rgba(124, 104, 224, .45); padding: 4px 12px; border-radius: 999px; }
+  .badge::before { content: ""; width: 7px; height: 7px; border-radius: 50%; background: #b9a9ff; box-shadow: 0 0 10px #b9a9ff; }
+  .hero h1 { font-size: clamp(34px, 5vw, 54px); line-height: 1.08; letter-spacing: -0.02em; margin: 18px 0 16px; font-weight: 750; }
+  .hero h1 span { background: linear-gradient(90deg, #c9bcff, #8f7bf0); -webkit-background-clip: text; background-clip: text; color: transparent; }
+  .hero p.lead { font-size: 19px; color: #cfc9f3; max-width: 560px; margin: 0 0 28px; }
+  .ctas { display: flex; flex-wrap: wrap; gap: 12px; }
+  .btn { display: inline-flex; align-items: center; justify-content: center; gap: 8px; padding: 12px 22px; border-radius: 10px; font-weight: 600; text-decoration: none; font-size: 16px; }
+  .btn-primary { background: var(--violet); color: #fff; box-shadow: 0 8px 24px rgba(91, 69, 199, .45); }
+  .btn-primary:hover { background: #6a54d6; }
+  .btn-ghost { color: #fff; border: 1px solid #3b3270; }
+  .btn-ghost:hover { border-color: #6b5cc4; }
+  .hero-art { mix-blend-mode: lighten; justify-self: center; width: min(380px, 80%); filter: drop-shadow(0 20px 60px rgba(124, 104, 224, .35)); }
+  .hero-shot { margin: 48px auto 0; max-width: 1100px; border-radius: 14px 14px 0 0; overflow: hidden; border: 1px solid #2d2560; border-bottom: 0; box-shadow: 0 -10px 80px rgba(91, 69, 199, .35); background: #fff; }
+  .hero-shot .bar { height: 30px; background: #1b1540; display: flex; align-items: center; gap: 6px; padding: 0 12px; }
+  .hero-shot .bar i { width: 10px; height: 10px; border-radius: 50%; background: #3d3470; display: block; }
+  @media (max-width: 860px) {
+    .hero-grid { grid-template-columns: 1fr; }
+    .hero-art { display: none; }
+    .hero { padding-top: 40px; }
+  }
+
+  section { padding: 80px 0; }
+  .eyebrow { color: var(--violet-2); font-weight: 650; font-size: 14px; letter-spacing: .06em; text-transform: uppercase; margin: 0 0 8px; }
+  h2 { font-size: clamp(28px, 3.4vw, 38px); line-height: 1.15; letter-spacing: -0.015em; margin: 0 0 14px; }
+  .sub { color: var(--muted); font-size: 18px; max-width: 720px; margin: 0; }
+
+  /* feature rows */
+  .rows { display: flex; flex-direction: column; gap: 72px; margin-top: 48px; }
+  .row { display: grid; grid-template-columns: 0.8fr 1.2fr; gap: 40px; align-items: center; }
+  .row.flip { grid-template-columns: 1.2fr 0.8fr; }
+  .row.flip .text { order: 2; }
+  .row h3 { font-size: 24px; margin: 0 0 10px; letter-spacing: -0.01em; }
+  .row p { color: var(--muted); margin: 0 0 14px; }
+  .row ul { margin: 0; padding-left: 0; list-style: none; color: var(--ink); }
+  .row li { padding-left: 26px; position: relative; margin: 6px 0; }
+  .row li::before { content: ""; position: absolute; left: 0; top: 8px; width: 14px; height: 14px; border-radius: 4px; background: var(--violet-soft); box-shadow: inset 0 0 0 2px var(--violet-2); }
+  .shot { border-radius: var(--radius); overflow: hidden; border: 1px solid var(--line); box-shadow: 0 20px 50px rgba(20, 18, 31, .12); background: #fff; display: block; transition: transform .2s; }
+  .shot:hover { transform: translateY(-3px); }
+  @media (max-width: 860px) {
+    .row, .row.flip { grid-template-columns: 1fr; gap: 20px; }
+    .row.flip .text { order: 0; }
+  }
+
+  /* grid of areas */
+  .areas { display: grid; grid-template-columns: repeat(3, 1fr); gap: 16px; margin-top: 40px; }
+  .area { background: var(--card); border: 1px solid var(--line); border-radius: var(--radius); padding: 22px; }
+  .area h4 { margin: 0 0 8px; font-size: 17px; display: flex; align-items: center; gap: 10px; }
+  .area h4 b { width: 30px; height: 30px; border-radius: 8px; background: var(--violet-soft); color: var(--violet-2); display: inline-grid; place-items: center; font-size: 15px; }
+  .area p { margin: 0; color: var(--muted); font-size: 15px; }
+  @media (max-width: 860px) { .areas { grid-template-columns: 1fr 1fr; } }
+  @media (max-width: 560px) { .areas { grid-template-columns: 1fr; } }
+
+  /* try it */
+  .try { background: var(--card); border-top: 1px solid var(--line); border-bottom: 1px solid var(--line); }
+  .try-grid { display: grid; grid-template-columns: 1.1fr 0.9fr; gap: 40px; margin-top: 36px; align-items: start; }
+  .steps { counter-reset: s; margin: 0; padding: 0; list-style: none; }
+  .steps > li { counter-increment: s; position: relative; padding-left: 46px; margin-bottom: 26px; }
+  .steps > li::before { content: counter(s); position: absolute; left: 0; top: 0; width: 30px; height: 30px; border-radius: 50%; background: var(--violet); color: #fff; font-weight: 700; display: grid; place-items: center; font-size: 15px; }
+  .steps h4 { margin: 2px 0 6px; font-size: 17px; }
+  .steps p { margin: 0 0 10px; color: var(--muted); }
+  .code { white-space: pre; position: relative; background: var(--code-bg); color: #e6e1ff; border-radius: 10px; padding: 16px 18px; font: 14px/1.7 ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; overflow-x: auto; border: 1px solid #241c55; }
+  .code .c { color: #8b85b5; }
+  .copy { position: absolute; top: 10px; right: 10px; background: #241c55; color: #d9d2ff; border: 1px solid #3b3270; border-radius: 7px; padding: 4px 10px; font-size: 12px; cursor: pointer; font-family: inherit; }
+  .copy:hover { background: #2f2570; }
+  table.logins { width: 100%; border-collapse: collapse; font-size: 15px; background: var(--bg); border-radius: 10px; overflow: hidden; }
+  .logins th, .logins td { text-align: left; padding: 10px 14px; border-bottom: 1px solid var(--line); }
+  .logins th { font-size: 12px; text-transform: uppercase; letter-spacing: .05em; color: var(--muted); }
+  .logins td code { font-size: 13.5px; }
+  .logins tr:last-child td { border-bottom: 0; }
+  .note { background: var(--warn-bg); color: var(--warn-ink); border-radius: 10px; padding: 14px 16px; font-size: 15px; margin-top: 16px; }
+  @media (max-width: 860px) { .try-grid { grid-template-columns: 1fr; } }
+
+  /* testers */
+  .cards3 { display: grid; grid-template-columns: repeat(3, 1fr); gap: 16px; margin-top: 36px; }
+  .card { background: var(--card); border: 1px solid var(--line); border-radius: var(--radius); padding: 24px; }
+  .card h4 { margin: 0 0 8px; font-size: 18px; }
+  .card p { margin: 0; color: var(--muted); }
+  @media (max-width: 860px) { .cards3 { grid-template-columns: 1fr; } }
+  .feedback { margin-top: 32px; background: linear-gradient(120deg, var(--nav) 0%, #241a6b 100%); color: #fff; border-radius: 18px; padding: 36px; display: flex; gap: 24px; align-items: center; justify-content: space-between; flex-wrap: wrap; }
+  .feedback h3 { margin: 0 0 6px; font-size: 24px; }
+  .feedback p { margin: 0; color: #cfc9f3; max-width: 620px; }
+
+  footer { padding: 40px 0 56px; color: var(--muted); font-size: 14px; }
+  footer .wrap { display: flex; flex-wrap: wrap; gap: 8px 24px; justify-content: space-between; }
+  footer a { color: var(--muted); }
+</style>
+</head>
+<body>
+
+<header class="top">
+  <div class="wrap">
+    <a class="brand" href="#"><img src="favicon.png" alt="">Toothfairy</a>
+    <nav>
+      <a class="hide-sm" href="#features">Features</a>
+      <a class="hide-sm" href="#try">Try it</a>
+      <a class="hide-sm" href="#testers">Alpha testers</a>
+      <a class="gh" href="https://github.com/dundysm/toothfairy">GitHub</a>
+    </nav>
+  </div>
+</header>
+
+<div class="hero">
+  <div class="wrap">
+    <div class="hero-grid">
+      <div>
+        <span class="badge">Alpha — looking for testers</span>
+        <h1>The whole dental office, <span>in one place.</span></h1>
+        <p class="lead">Toothfairy is a practice management system built to replace Dentrix end to end: the schedule, the chart, perio and X-rays, treatment plans, the family ledger, insurance claims and ERAs, texting and reports.</p>
+        <div class="ctas">
+          <a class="btn btn-primary" href="#try">Try the alpha</a>
+          <a class="btn btn-ghost" href="https://github.com/dundysm/toothfairy">View the code</a>
+        </div>
+      </div>
+      <img class="hero-art" src="logo.png" alt="">
+    </div>
+    <div class="hero-shot">
+      <div class="bar"><i></i><i></i><i></i></div>
+      <img src="screenshots/schedule.png" alt="The day schedule: four chairs, provider hours and daily production goals">
+    </div>
+  </div>
+</div>
+
+<section id="features">
+  <div class="wrap">
+    <p class="eyebrow">Features</p>
+    <h2>Built for every chair in the office</h2>
+    <p class="sub">The front desk, the hygienist, the dentist and the billing office work from the same screens, with the permissions each role needs.</p>
+
+    <div class="rows">
+      <div class="row">
+        <div class="text">
+          <h3>Chart, perio and X-rays</h3>
+          <p>Everything clinical about a patient, a tab apart.</p>
+          <ul>
+            <li>Odontogram with surfaces, conditions, existing work and planned treatment</li>
+            <li>Six-point perio charting, compared exam to exam</li>
+            <li>Full-mouth series and bitewing mounts, DICOM, and a bridge to your imaging software</li>
+            <li>Clinical notes with templates, signed and locked; prescriptions with allergy and interaction checks</li>
+          </ul>
+        </div>
+        <a class="shot" href="screenshots/perio.png"><img src="screenshots/perio.png" alt="Six-point perio chart with bleeding points and recession graphs"></a>
+      </div>
+
+      <div class="row flip">
+        <div class="text">
+          <h3>Treatment plans patients say yes to</h3>
+          <p>Insurance estimates on every line, before the patient decides.</p>
+          <ul>
+            <li>Phases and alternate plans side by side</li>
+            <li>Deductibles, annual maximums, PPO write-offs and secondary coverage worked out for you</li>
+            <li>Present, print and sign on screen; send a pre-authorization in one click</li>
+            <li>Follow-up lists for accepted work that isn't scheduled yet</li>
+          </ul>
+        </div>
+        <a class="shot" href="screenshots/treatment-plan.png"><img src="screenshots/treatment-plan.png" alt="Treatment plan with fees, allowed amounts and insurance estimates"></a>
+      </div>
+
+      <div class="row">
+        <div class="text">
+          <h3>Insurance that posts itself</h3>
+          <p>From the claim to the payment, with fewer rejections and less typing.</p>
+          <ul>
+            <li>A claim checker that catches what payers reject before it goes out</li>
+            <li>837D claim files, secondary claims and pre-authorizations</li>
+            <li>ERA (835) files matched line by line and posted in one click, with denial reasons in plain words</li>
+            <li>Corrected claims, payer take-backs and resubmissions handled properly</li>
+          </ul>
+        </div>
+        <a class="shot" href="screenshots/era.png"><img src="screenshots/era.png" alt="An ERA payment matched to claims, with posted and held claims"></a>
+      </div>
+
+      <div class="row flip">
+        <div class="text">
+          <h3>Numbers the owner can trust</h3>
+          <p>Production, collections and A/R that add up, every day.</p>
+          <ul>
+            <li>Production by provider, collections by source and method, A/R aging</li>
+            <li>Scheduled vs. actual production against each provider's goal</li>
+            <li>Hygiene reappointment, case acceptance, referral sources</li>
+            <li>A custom report builder with CSV export, and an end-of-day close</li>
+          </ul>
+        </div>
+        <a class="shot" href="screenshots/reports.png"><img src="screenshots/reports.png" alt="Reports: production, collections, A/R and goals"></a>
+      </div>
+    </div>
+
+    <div class="areas">
+      <div class="area"><h4><b>◷</b>Front desk</h4><p>Day and week schedule, provider hours, Find a time, ASAP list, online booking, intake forms.</p></div>
+      <div class="area"><h4><b>✉</b>Patient messages</h4><p>Recall and reminders, two-way texting with confirm-by-reply, email, statements by text with pay-by-link.</p></div>
+      <div class="area"><h4><b>✚</b>Clinical</h4><p>Chart, perio, imaging, notes, prescriptions, lab cases with due dates, referrals in and out, documents.</p></div>
+      <div class="area"><h4><b>$</b>Billing</h4><p>Family ledger, split payments, deposits, statements, payment plans, finance charges, collections.</p></div>
+      <div class="area"><h4><b>⛨</b>Insurance</h4><p>Coverage and benefits, estimates, claims, EOB and ERA posting, corrected and secondary claims.</p></div>
+      <div class="area"><h4><b>⚿</b>Practice</h4><p>Roles and permissions, two-step sign-in, a full audit log, and Dentrix data import.</p></div>
+    </div>
+  </div>
+</section>
+
+<section class="try" id="try">
+  <div class="wrap">
+    <p class="eyebrow">Try it</p>
+    <h2>Running on your computer in a few minutes</h2>
+    <p class="sub">No database to install and nothing to sign up for. Toothfairy runs its database inside the app and loads a complete demo practice the first time you open it.</p>
+
+    <div class="try-grid">
+      <ol class="steps">
+        <li>
+          <h4>Install Node.js and Git</h4>
+          <p><a href="https://nodejs.org">Node.js</a> 20.9 or newer (the LTS download is fine) and <a href="https://git-scm.com/downloads">Git</a>. On a Mac, Git comes with the developer tools.</p>
+        </li>
+        <li>
+          <h4>Download and start Toothfairy</h4>
+          <p>In a terminal (PowerShell on Windows):</p>
+          <div class="code"><button class="copy" type="button" data-copy="git clone https://github.com/dundysm/toothfairy.git
+cd toothfairy
+npm install
+npm run dev -- --port 3100">Copy</button>git clone https://github.com/dundysm/toothfairy.git
+cd toothfairy
+npm install
+npm run dev -- --port 3100</div>
+        </li>
+        <li>
+          <h4>Open it and sign in</h4>
+          <p>Go to <a href="http://localhost:3100">localhost:3100</a>. The first page takes a little longer while it builds the demo practice. To start fresh later, stop it with Ctrl+C, delete the <code>.data</code> folder and start it again.</p>
+        </li>
+      </ol>
+
+      <div>
+        <table class="logins">
+          <thead><tr><th>Sign in as</th><th>Email</th></tr></thead>
+          <tbody>
+            <tr><td>Owner</td><td><code>owner@demo.test</code></td></tr>
+            <tr><td>Dentist</td><td><code>dentist@demo.test</code></td></tr>
+            <tr><td>Hygienist</td><td><code>hygienist@demo.test</code></td></tr>
+            <tr><td>Front desk</td><td><code>frontdesk@demo.test</code></td></tr>
+            <tr><td>Billing</td><td><code>billing@demo.test</code></td></tr>
+          </tbody>
+        </table>
+        <p style="color: var(--muted); font-size: 15px; margin: 12px 0 0;">Every demo account uses the password <code>demo-toothfairy-2026</code>. It exists only in the demo data.</p>
+        <div class="note"><b>Demo data only.</b> Toothfairy isn't ready for real patient information yet. Texts, emails and card payments stay on your computer, so you can try them safely.</div>
+      </div>
+    </div>
+  </div>
+</section>
+
+<section id="testers">
+  <div class="wrap">
+    <p class="eyebrow">Alpha testers</p>
+    <h2>What to try, and how to tell us</h2>
+    <p class="sub">A ten-minute tour covers most of the office. The full tour is in the <a href="https://github.com/dundysm/toothfairy#a-ten-minute-tour">README</a>.</p>
+    <div class="cards3">
+      <div class="card"><h4>Book and move</h4><p>Click an empty slot to book, drag a visit to another chair, use Find a time, and open the public online booking page.</p></div>
+      <div class="card"><h4>Chart to claim</h4><p>Chart a filling, add it to a plan, sign it, complete it, bill the claim, then post a test ERA and watch the payment land.</p></div>
+      <div class="card"><h4>Money in</h4><p>Take a payment split across a family, run statements, set up a payment plan, and close the day.</p></div>
+    </div>
+    <div class="feedback">
+      <div>
+        <h3>Found something? Tell us.</h3>
+        <p>What you tried, what you expected, and what happened — plus how your office does it today. Screenshots help.</p>
+      </div>
+      <a class="btn btn-primary" href="https://github.com/dundysm/toothfairy/issues/new?template=alpha-feedback.md">Send feedback</a>
+    </div>
+  </div>
+</section>
+
+<footer>
+  <div class="wrap">
+    <span>© 2026 Dundy Pasupuleti. All rights reserved. <a href="https://github.com/dundysm/toothfairy/blob/main/LICENSE">License</a></span>
+    <span>CDT codes © American Dental Association. Dentrix is a trademark of its owner; Toothfairy is not affiliated with it.</span>
+  </div>
+</footer>
+
+<script>
+  document.querySelectorAll(".copy").forEach(function (b) {
+    b.addEventListener("click", function () {
+      var done = function () { b.textContent = "Copied"; setTimeout(function () { b.textContent = "Copy"; }, 1600); };
+      try { navigator.clipboard.writeText(b.getAttribute("data-copy")).then(done, function () {}); } catch (e) {}
+    });
+  });
+</script>
+</body>
+</html>

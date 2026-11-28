@@ -1,0 +1,29 @@
+Copyright (c) 2026 Dundy Pasupuleti. All rights reserved.
+
+This repository is published so that people can read the code and take part in
+alpha testing. It is not open source.
+
+Permission is granted, free of charge, to download this software and run it on
+your own computer for the sole purpose of evaluating it and giving feedback to
+the copyright holder, using demonstration or made-up data only.
+
+No other rights are granted. In particular, without prior written permission
+from the copyright holder you may not:
+
+  - use the software, or any part of it, with real patient or practice data, or
+    in the operation of any dental practice or other business;
+  - copy, modify, merge, publish, distribute, sublicense, host for others, or
+    sell copies of the software or any part of it;
+  - use the software, or any part of it, to build a competing product.
+
+Feedback you send (issues, comments, suggestions) may be used by the copyright
+holder without restriction or obligation.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY, FITNESS
+FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE COPYRIGHT
+HOLDER BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER LIABILITY, WHETHER IN AN ACTION
+OF CONTRACT, TORT OR OTHERWISE, ARISING FROM, OUT OF OR IN CONNECTION WITH THE
+SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
+
+To ask for any other use, open an issue at https://github.com/dundysm/toothfairy.
