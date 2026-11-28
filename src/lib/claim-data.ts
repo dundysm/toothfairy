@@ -33,6 +33,12 @@ export type ClaimData = {
   id: number;
   kind: "claim" | "predetermination";
   ordinal: 1 | 2;
+  /** 1 original · 7 corrected (replaces an earlier claim) · 8 cancel an earlier claim */
+  frequency?: "1" | "7" | "8";
+  /** the payer's claim number for the claim a 7 or 8 acts on (REF*F8) */
+  originalPayerClaimNumber?: string | null;
+  /** remarks for the payer (NTE / ADA box 35) */
+  remarks?: string | null;
   practice: {
     name: string;
     billingName: string | null;

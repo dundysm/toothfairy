@@ -23,12 +23,13 @@ export function ClaimTable({ rows, showPatient }: { rows: ClaimListRow[]; showPa
         </thead>
         <tbody>
           {rows.map((c) => (
-            <tr key={c.id} className={c.status === "void" ? "text-muted" : ""}>
+            <tr key={c.id} className={c.status === "void" || c.status === "replaced" ? "text-muted" : ""}>
               <td>
                 <Link href={`/claims/${c.id}`} className="font-medium hover:underline">#{c.id}</Link>
                 <div className="text-[11px] text-muted">
                   {c.kind === "predetermination" ? "Pre-auth" : c.ordinal === 2 ? "Secondary" : "Primary"} · {c.lineCount} line{c.lineCount === 1 ? "" : "s"}
                 </div>
+                {c.replacesClaimId && <div className="text-[11px] text-muted">Corrects #{c.replacesClaimId}</div>}
               </td>
               {showPatient && (
                 <td><Link href={`/patients/${c.patientId}?tab=claims`} className="hover:underline">{c.patientName}</Link></td>
@@ -41,6 +42,7 @@ export function ClaimTable({ rows, showPatient }: { rows: ClaimListRow[]; showPa
               <td className="text-right tabular-nums">{c.status === "paid" || c.status === "denied" ? money(c.paidCents) : ""}</td>
               <td className={`text-right tabular-nums ${(c.daysOut ?? 0) > 30 && ["sent", "accepted"].includes(c.status) ? "font-semibold text-danger" : ""}`}>
                 {["sent", "accepted"].includes(c.status) ? c.daysOut : ""}
+                {c.resentAt && ["sent", "accepted"].includes(c.status) && <div className="text-[11px] font-normal text-muted">resent</div>}
               </td>
             </tr>
           ))}

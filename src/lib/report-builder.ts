@@ -207,7 +207,7 @@ export const SOURCES: Record<SourceKey, SourceMeta> = {
       { key: "created_on", label: "Created on", type: "date" },
       month("month", "Created"),
       { key: "sent_on", label: "Sent on", type: "date" },
-      { key: "status", label: "Status", type: "enum", options: opts(["draft", "Draft"], ["sent", "Sent"], ["accepted", "Accepted"], ["paid", "Paid"], ["denied", "Denied"], ["received", "Received (predetermination)"], ["void", "Void"]) },
+      { key: "status", label: "Status", type: "enum", options: opts(["draft", "Draft"], ["sent", "Sent"], ["accepted", "Accepted"], ["paid", "Paid"], ["denied", "Denied"], ["received", "Received (predetermination)"], ["replaced", "Replaced by a corrected claim"], ["void", "Void"]) },
       { key: "kind", label: "Kind", type: "enum", options: opts(["claim", "Claim"], ["predetermination", "Predetermination"]) },
       { key: "ordinal", label: "Primary / secondary", type: "enum", options: opts(["1", "Primary"], ["2", "Secondary"]) },
       { key: "carrier", label: "Carrier", type: "text" },

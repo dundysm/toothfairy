@@ -514,7 +514,7 @@ export const claimKind = pgEnum("claim_kind", ["claim", "predetermination"]);
  * "paid" includes partial payment; the lines say exactly what was paid.
  * Predeterminations: draft -> sent -> received (approved amounts recorded) | void.
  */
-export const claimStatus = pgEnum("claim_status", ["draft", "sent", "accepted", "paid", "denied", "received", "void"]);
+export const claimStatus = pgEnum("claim_status", ["draft", "sent", "accepted", "paid", "denied", "received", "replaced", "void"]);
 
 export const claims = pgTable(
   "claims",
@@ -538,10 +538,22 @@ export const claims = pgTable(
     paidOn: date("paid_on"),
     paymentReference: text("payment_reference"), // check / EFT trace number
     remittanceId: integer("remittance_id").references((): AnyPgColumn => remittances.id), // posted from this ERA (835)
-    note: text("note"),
+    note: text("note"), // remarks for the payer (ADA box 35; NTE on the 837D)
+    // corrected claims: this claim replaces an earlier one with the payer (837 frequency 7, REF*F8)
+    replacesClaimId: integer("replaces_claim_id").references((): AnyPgColumn => claims.id),
+    replacesPayerClaimNumber: text("replaces_payer_claim_number"),
+    // sent again with no answer (timely filing still runs from sentAt)
+    resentAt: timestamp("resent_at", { withTimezone: true }),
+    resendCount: integer("resend_count").notNull().default(0),
+    // rejected before the payer took it in: back to draft to fix
+    rejectedAt: timestamp("rejected_at", { withTimezone: true }),
+    rejectReason: text("reject_reason"),
+    // a replaced claim's payment the payer took back
+    recoupedOn: date("recouped_on"),
+    recoupRemittanceId: integer("recoup_remittance_id").references((): AnyPgColumn => remittances.id),
     createdAt: createdAt(),
   },
-  (t) => [index("claims_practice_status").on(t.practiceId, t.status), index("claims_patient").on(t.patientId)],
+  (t) => [index("claims_practice_status").on(t.practiceId, t.status), index("claims_patient").on(t.patientId), index("claims_replaces").on(t.replacesClaimId)],
 );
 
 export const claimLines = pgTable(

@@ -61,6 +61,14 @@ export function checkClaim(c: ClaimData, opts: { electronic?: boolean } = {}): C
 
   if (c.ordinal === 2 && !c.otherCoverage) err("Coordination", "Secondary claim has no primary payment information");
 
+  // corrected / cancelled claims point at the payer's number for the earlier claim
+  if (c.frequency === "7" && !req(c.originalPayerClaimNumber)) {
+    if (opts.electronic) err("Correction", "Enter the payer's claim number for the original claim (from its EOB) — payers can't match a corrected claim without it");
+    else warn("Correction", "No payer claim number for the original claim — add it if you have the EOB");
+  }
+  if (c.frequency === "8" && !req(c.originalPayerClaimNumber)) err("Cancellation", "The payer's claim number for this claim is needed to cancel it electronically");
+  if (opts.electronic && (c.remarks ?? "").trim().length > 80) warn("Remarks", "Only the first 80 characters of the remarks go out electronically");
+
   // lines
   if (!c.lines.length) err("Procedures", "The claim has no procedures");
   for (const l of c.lines) {

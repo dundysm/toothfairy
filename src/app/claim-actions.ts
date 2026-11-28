@@ -12,6 +12,8 @@ import { assertOpen, audit, requirePermission, type Ctx } from "@/lib/session";
 import { getClaim, getUnbilled } from "@/server/claims";
 import { postClaimLines } from "@/db/claim-posting";
 import { estimateEntries, getCoverageInputs, getPlans } from "@/server/plans";
+import { addableEntryIds, CorrectionError, markReplaced, recoupClaim, startCorrection } from "@/db/claim-corrections";
+import { checkLocation } from "@/lib/claim-correction";
 
 export type ClaimResult = { ok: true; id?: number; ids?: number[]; count?: number } | { ok: false; error: string; issues?: string[] };
 
@@ -132,8 +134,13 @@ export async function markClaimSent(claimId: number, method: "paper" | "electron
     if (blocking(issues)) {
       return { ok: false, error: "Fix these before sending:", issues: issues.filter((i) => i.level === "error").map((i) => `${i.where}: ${i.message}`) };
     }
-    await ctx.db.update(s.claims).set({ status: "sent", sendMethod: m, sentAt: new Date() }).where(eq(s.claims.id, c.id));
-    await audit(ctx, "send", "claim", c.id, { method: m });
+    const replaced = await ctx.db.transaction(async (tx) => {
+      const moved = await tx.update(s.claims).set({ status: "sent", sendMethod: m, sentAt: new Date() }).where(and(eq(s.claims.id, c.id), eq(s.claims.status, "draft"))).returning({ id: s.claims.id });
+      if (!moved.length) throw new Error("This claim was just sent — refresh the page");
+      return markReplaced(tx, ctx.practiceId, c);
+    });
+    await audit(ctx, "send", "claim", c.id, { method: m, ...(replaced ? { replaces: replaced } : {}) });
+    if (replaced) await audit(ctx, "replaced", "claim", replaced, { by: c.id });
     refresh();
     return { ok: true };
   } catch (e) {
@@ -193,7 +200,7 @@ const cents = (v: string | undefined, label: string) => {
  * Primary claims also replace the procedure's estimate snapshot with what was actually paid,
  * so "benefits used this year" becomes real.
  */
-export async function postClaimPayment(input: { claimId: number; paidOn: string; reference: string; method?: string; lines: z.input<typeof lineInput>[] }): Promise<ClaimResult> {
+export async function postClaimPayment(input: { claimId: number; paidOn: string; reference: string; method?: string; payerClaimNumber?: string; recoupOriginal?: boolean; lines: z.input<typeof lineInput>[] }): Promise<ClaimResult> {
   try {
     const ctx = await requirePermission("claims.manage");
     if (!ctx.can("ledger.post")) throw new Error("Your role can't post payments");
@@ -205,18 +212,31 @@ export async function postClaimPayment(input: { claimId: number; paidOn: string;
     const method = z.enum(["eft", "check", "card", "other"]).default("eft").parse(input.method || undefined);
     assertOpen(ctx, paidOn);
     const lines = z.array(lineInput).parse(input.lines);
+    const payerClaimNumber = z.string().trim().max(50).parse(input.payerClaimNumber ?? "") || null;
+    // a corrected claim whose original was paid: the payer usually takes that payment back as it pays this one
+    let recoup: number | null = null;
+    if (input.recoupOriginal && c.replacesClaimId) {
+      const orig = await ownClaim(ctx, c.replacesClaimId);
+      if (orig.status !== "replaced") throw new Error(`Original claim #${orig.id} isn't replaced yet`);
+      if (!orig.recoupedOn) recoup = orig.id;
+    }
     const dbLines = await ctx.db.select({ id: s.claimLines.id, code: s.claimLines.code }).from(s.claimLines).where(eq(s.claimLines.claimId, c.id));
     const codeOf = new Map(dbLines.map((l) => [l.id, l.code]));
     const r = await postClaimLines(ctx.db, ctx.practiceId, ctx.user.id, c.id, {
       paidOn,
       reference,
       method,
+      payerClaimNumber,
       lines: lines.map((l) => {
         const code = codeOf.get(l.lineId) ?? "Line";
         return { lineId: l.lineId, paid: cents(l.paid, `${code} paid`), writeoff: cents(l.writeoff, `${code} write-off`), deductible: cents(l.deductible, `${code} deductible`), denialReason: l.denialReason || null };
       }),
     });
     await audit(ctx, r.denied ? "deny" : "post_payment", "claim", c.id, { paidCents: r.paidCents, writeoffCents: r.writeoffCents });
+    if (recoup != null) {
+      const back = await recoupClaim(ctx.db, ctx.practiceId, ctx.user.id, recoup, { postedOn: paidOn });
+      await audit(ctx, "take_back", "claim", recoup, { ...back, with: c.id });
+    }
     refresh();
     return { ok: true };
   } catch (e) {
@@ -408,6 +428,191 @@ export async function recordPredetermination(input: { claimId: number; payerClai
         .where(eq(s.claims.id, c.id));
     });
     await audit(ctx, "record_predetermination", "claim", c.id);
+    refresh();
+    return { ok: true };
+  } catch (e) {
+    return fail(e);
+  }
+}
+
+// ---------------------------------------------------------------- corrections & resubmission
+
+function correctionFail(e: unknown): ClaimResult {
+  if (e instanceof CorrectionError) return { ok: false, error: e.message };
+  return fail(e);
+}
+
+/** Start a corrected claim that replaces this one with the payer (837 frequency 7). */
+export async function correctClaim(claimId: number): Promise<ClaimResult> {
+  try {
+    const ctx = await requirePermission("claims.manage");
+    const c = await ownClaim(ctx, id.parse(claimId));
+    const newId = await startCorrection(ctx.db, ctx.practiceId, c.id);
+    await audit(ctx, "create", "claim", newId, { corrects: c.id });
+    refresh();
+    return { ok: true, id: newId };
+  } catch (e) {
+    return correctionFail(e);
+  }
+}
+
+/** The clearinghouse or payer rejected it before taking it in: back to draft to fix and send again. */
+export async function rejectClaim(claimId: number, reason: string): Promise<ClaimResult> {
+  try {
+    const ctx = await requirePermission("claims.manage");
+    const c = await ownClaim(ctx, id.parse(claimId));
+    if (c.status !== "sent") throw new Error(c.status === "accepted" ? "The payer accepted this claim — send a corrected claim instead" : `A ${c.status} claim can't go back to draft`);
+    const why = z.string().trim().min(1, "Say why it was rejected (from the rejection report)").max(300).parse(reason ?? "");
+    await ctx.db.update(s.claims).set({ status: "draft", sendMethod: null, rejectedAt: new Date(), rejectReason: why }).where(and(eq(s.claims.id, c.id), eq(s.claims.status, "sent")));
+    await audit(ctx, "rejected", "claim", c.id, { reason: why });
+    refresh();
+    return { ok: true };
+  } catch (e) {
+    return fail(e);
+  }
+}
+
+/** No answer from the payer: record that it was sent again (print or download it again to send). */
+export async function resendClaim(claimId: number): Promise<ClaimResult> {
+  try {
+    const ctx = await requirePermission("claims.manage");
+    const c = await ownClaim(ctx, id.parse(claimId));
+    if (!["sent", "accepted"].includes(c.status)) throw new Error(`A ${c.status} claim isn't waiting on the payer`);
+    await ctx.db.update(s.claims).set({ resentAt: new Date(), resendCount: sql`${s.claims.resendCount} + 1` }).where(eq(s.claims.id, c.id));
+    await audit(ctx, "resend", "claim", c.id, { count: c.resendCount + 1 });
+    refresh();
+    return { ok: true };
+  } catch (e) {
+    return fail(e);
+  }
+}
+
+/** The payer took back what it paid on a replaced claim. */
+export async function takeBackPayment(claimId: number, postedOn: string): Promise<ClaimResult> {
+  try {
+    const ctx = await requirePermission("claims.manage");
+    if (!ctx.can("ledger.post")) throw new Error("Your role can't change payments");
+    const c = await ownClaim(ctx, id.parse(claimId));
+    const day = z.string().regex(/^\d{4}-\d{2}-\d{2}$/, "Pick the date").parse(postedOn);
+    assertOpen(ctx, day);
+    const back = await recoupClaim(ctx.db, ctx.practiceId, ctx.user.id, c.id, { postedOn: day });
+    await audit(ctx, "take_back", "claim", c.id, back);
+    refresh();
+    return { ok: true };
+  } catch (e) {
+    return correctionFail(e);
+  }
+}
+
+async function draftClaim(ctx: Ctx, claimId: number) {
+  const c = await ownClaim(ctx, claimId);
+  if (c.status !== "draft") throw new Error("Only a draft claim can be changed — send a corrected claim instead");
+  return c;
+}
+
+async function draftLine(ctx: Ctx, lineId: number) {
+  const [row] = await ctx.db
+    .select({ line: s.claimLines, claim: s.claims, treatmentArea: s.procedureCodes.treatmentArea })
+    .from(s.claimLines)
+    .innerJoin(s.claims, eq(s.claims.id, s.claimLines.claimId))
+    .innerJoin(s.procedureCodes, eq(s.procedureCodes.id, s.claimLines.procedureCodeId))
+    .where(and(eq(s.claims.practiceId, ctx.practiceId), eq(s.claimLines.id, lineId)));
+  if (!row) throw new Error("Line not found");
+  if (row.claim.status !== "draft") throw new Error("Only a draft claim can be changed — send a corrected claim instead");
+  return row;
+}
+
+/**
+ * Fix a line on a draft: tooth / surfaces / quadrant (also fixed on the procedure in the chart,
+ * so the next claim is right too) and the date of service (the claim only).
+ */
+export async function updateClaimLine(lineId: number, input: { tooth?: string; surfaces?: string; area?: string; serviceDate?: string }): Promise<ClaimResult> {
+  try {
+    const ctx = await requirePermission("claims.manage");
+    const { line, claim, treatmentArea } = await draftLine(ctx, id.parse(lineId));
+    const loc = checkLocation(line.code, treatmentArea, input);
+    const date = claim.kind === "claim" ? z.string().regex(/^\d{4}-\d{2}-\d{2}$/, `${line.code}: enter the date of service`).parse(input.serviceDate ?? "") : null;
+    if (date && date > ctx.today) throw new Error(`${line.code}: the date of service can't be in the future`);
+    const before = { tooth: line.tooth, surfaces: line.surfaces, area: line.area, serviceDate: line.serviceDate };
+    const moved = loc.tooth !== line.tooth || loc.surfaces !== line.surfaces || loc.area !== line.area;
+    await ctx.db.transaction(async (tx) => {
+      await tx.update(s.claimLines).set({ ...loc, serviceDate: date }).where(eq(s.claimLines.id, line.id));
+      if (moved) await tx.update(s.chartEntries).set(loc).where(and(eq(s.chartEntries.practiceId, ctx.practiceId), eq(s.chartEntries.id, line.chartEntryId)));
+    });
+    await audit(ctx, "edit_line", "claim", claim.id, { lineId: line.id, before, after: { ...loc, serviceDate: date } });
+    if (moved) await audit(ctx, "update", "chart_entry", line.chartEntryId, { from: "claim", before: { tooth: before.tooth, surfaces: before.surfaces, area: before.area }, after: loc });
+    refresh();
+    return { ok: true };
+  } catch (e) {
+    return fail(e);
+  }
+}
+
+/** Take a procedure off a draft (it goes back to Not yet billed). */
+export async function removeClaimLine(lineId: number): Promise<ClaimResult> {
+  try {
+    const ctx = await requirePermission("claims.manage");
+    const { line, claim } = await draftLine(ctx, id.parse(lineId));
+    const [{ n }] = await ctx.db.select({ n: sql<number>`count(*)::int` }).from(s.claimLines).where(eq(s.claimLines.claimId, claim.id));
+    if (n <= 1) throw new Error("That's the only procedure on the claim — void the claim instead");
+    await ctx.db.delete(s.claimLines).where(eq(s.claimLines.id, line.id));
+    await audit(ctx, "remove_line", "claim", claim.id, { lineId: line.id, code: line.code, chartEntryId: line.chartEntryId });
+    refresh();
+    return { ok: true };
+  } catch (e) {
+    return fail(e);
+  }
+}
+
+/** Add procedures to a draft primary claim: the patient's unbilled work, or lines of the claim it corrects. */
+export async function addClaimLines(claimId: number, entryIds: number[]): Promise<ClaimResult> {
+  try {
+    const ctx = await requirePermission("claims.manage");
+    const c = await draftClaim(ctx, id.parse(claimId));
+    if (c.kind !== "claim" || c.ordinal !== 1) throw new Error("Procedures can only be added to a primary claim");
+    const want = z.array(id).min(1, "Pick at least one procedure").parse(entryIds);
+    const ok = new Set(await addableEntryIds(ctx.db, ctx.practiceId, c));
+    if (want.some((e) => !ok.has(e))) throw new Error("Some of those procedures are already billed or can't be billed");
+    const entries = await ctx.db
+      .select({ entry: s.chartEntries, code: s.procedureCodes })
+      .from(s.chartEntries)
+      .innerJoin(s.procedureCodes, eq(s.procedureCodes.id, s.chartEntries.procedureCodeId))
+      .where(and(eq(s.chartEntries.practiceId, ctx.practiceId), inArray(s.chartEntries.id, want)));
+    const other = entries.find((e) => (e.entry.providerId ?? null) !== (c.providerId ?? null));
+    if (other) throw new Error(`${other.code.code} was done by another dentist — payers want one treating dentist per claim, so bill it on its own claim`);
+    const fresh = await estimateEntries(ctx, c.patientId, entries.filter((e) => e.entry.insEstimateCents == null).map((e) => e.entry.id));
+    await ctx.db.insert(s.claimLines).values(
+      entries.map(({ entry, code }) => ({
+        claimId: c.id,
+        chartEntryId: entry.id,
+        procedureCodeId: code.id,
+        code: code.code,
+        description: code.description,
+        tooth: entry.tooth,
+        surfaces: entry.surfaces,
+        area: entry.area,
+        serviceDate: entry.completedOn,
+        feeCents: entry.feeCents,
+        expectedCents: entry.insEstimateCents ?? fresh.get(entry.id)?.ins ?? 0,
+      })),
+    );
+    await audit(ctx, "add_lines", "claim", c.id, { chartEntryIds: want });
+    refresh();
+    return { ok: true, count: entries.length };
+  } catch (e) {
+    return fail(e);
+  }
+}
+
+/** Remarks for the payer, and (on a corrected claim) the payer's number for the original. */
+export async function saveClaimDetails(claimId: number, input: { remarks: string; originalPayerClaimNumber?: string }): Promise<ClaimResult> {
+  try {
+    const ctx = await requirePermission("claims.manage");
+    const c = await draftClaim(ctx, id.parse(claimId));
+    const remarks = z.string().trim().max(400, "Keep remarks under 400 characters").parse(input.remarks ?? "") || null;
+    const orig = c.replacesClaimId ? z.string().trim().max(50).parse(input.originalPayerClaimNumber ?? "") || null : null;
+    await ctx.db.update(s.claims).set({ note: remarks, ...(c.replacesClaimId ? { replacesPayerClaimNumber: orig } : {}) }).where(eq(s.claims.id, c.id));
+    await audit(ctx, "edit", "claim", c.id, { remarks: !!remarks, ...(c.replacesClaimId ? { originalPayerClaimNumber: orig } : {}) });
     refresh();
     return { ok: true };
   } catch (e) {

@@ -113,7 +113,7 @@ export function generate837D(claims: ClaimData[], o: EnvelopeOptions): string {
       amt(totalFee(c)),
       "",
       "",
-      "11:B:1", // office, dental, original
+      `11:B:${c.frequency ?? "1"}`, // office, dental, frequency (1 original, 7 replacement, 8 void)
       "Y", // provider signature on file
       "A", // assignment accepted
       "Y", // benefits assigned
@@ -124,6 +124,8 @@ export function generate837D(claims: ClaimData[], o: EnvelopeOptions): string {
       clm.push("PB"); // CLM19 predetermination of benefits
     }
     segs.push(clm.join("*"));
+    if ((c.frequency === "7" || c.frequency === "8") && c.originalPayerClaimNumber) S("REF", "F8", clean(c.originalPayerClaimNumber, 50)); // payer claim control number of the claim being replaced / voided
+    if (c.remarks?.trim()) S("NTE", "ADD", clean(c.remarks, 80));
 
     // 2310B rendering provider
     if (c.provider) {

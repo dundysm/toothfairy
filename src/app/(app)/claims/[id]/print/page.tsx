@@ -9,6 +9,7 @@ import { formatDate } from "@/lib/dates";
 import { money } from "@/lib/money";
 import { audit, getContext } from "@/lib/session";
 import { getClaim } from "@/server/claims";
+import { correctionRemark } from "@/lib/claim-correction";
 
 /*
  * Printable claim with every field the ADA Dental Claim Form asks for, grouped
@@ -50,6 +51,7 @@ async function PrintClaim({ params }: Pick<Props, "params">) {
   if (!d) notFound();
   await audit(ctx, "print", "claim", d.claim.id);
   const c = d.data;
+  const remarks = correctionRemark(d.claim.replacesClaimId, d.claim.replacesPayerClaimNumber);
 
   return (
     <div className="mx-auto max-w-4xl p-6 print:max-w-none print:p-0">
@@ -65,6 +67,7 @@ async function PrintClaim({ params }: Pick<Props, "params">) {
             <div>
               {c.kind === "predetermination" ? "☑ Predetermination / pre-authorization  ☐ Statement of actual services" : "☐ Predetermination  ☑ Statement of actual services"}
             </div>
+            {c.frequency === "7" && <div className="font-semibold">CORRECTED CLAIM{c.originalPayerClaimNumber ? ` — original payer claim #${c.originalPayerClaimNumber}` : ""}</div>}
           </div>
         </header>
 
@@ -149,6 +152,14 @@ async function PrintClaim({ params }: Pick<Props, "params">) {
             </tr>
           </tfoot>
         </table>
+
+        {(remarks || c.remarks) && (
+          <div className="mt-3 border border-ink px-2 py-1 text-[12px]">
+            <div className="text-[10px] font-semibold uppercase">35. Remarks</div>
+            {remarks && <div>{remarks}</div>}
+            {c.remarks && <div className="whitespace-pre-wrap">{c.remarks}</div>}
+          </div>
+        )}
 
         <div className="mt-6 grid grid-cols-2 gap-8 text-[11px]">
           <div>

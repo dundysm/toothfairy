@@ -83,7 +83,7 @@ Status key: ✅ built · 🟡 partial · ⬜ not started
 | Eligibility & benefits (270/271) | ⬜ |
 | EOB posting by hand with write-offs ✅ · ERA (835) import and auto-posting (file upload; matched by claim and line, exceptions held with reasons) ✅ · ERA download straight from a clearinghouse ⬜ | ✅ |
 | Pre-authorizations / predeterminations | ✅ |
-| Outstanding claims tracking, insurance aging, secondary claims (resubmission/corrected claims ⬜) | 🟡 |
+| Outstanding claims tracking, insurance aging, secondary claims ✅ · corrected claims (replacement, frequency 7 + payer claim #), payer take-backs (by hand or from the ERA), rejected → fix and resend, resend log, cancellation (frequency 8), draft claim editing ✅ | ✅ |
 
 ### 1.8 Patient engagement
 | Feature | Status |

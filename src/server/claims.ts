@@ -5,6 +5,8 @@ import { schema as s } from "@/db";
 import type { Ctx } from "@/lib/session";
 import type { ClaimData, Person } from "@/lib/claim-data";
 import { checkClaim, type ClaimIssue } from "@/lib/claim-check";
+import { correctionOptions } from "@/lib/claim-correction";
+import { addableEntryIds, replacementOf, standingPosting } from "@/db/claim-corrections";
 
 /*
  * Claim reads. Everything tenant-scoped through ctx.
@@ -16,7 +18,7 @@ export async function getUnbilled(ctx: Ctx, patientId?: number) {
     .select({ id: s.claimLines.chartEntryId })
     .from(s.claimLines)
     .innerJoin(s.claims, eq(s.claims.id, s.claimLines.claimId))
-    .where(and(eq(s.claims.practiceId, ctx.practiceId), eq(s.claims.kind, "claim"), eq(s.claims.ordinal, 1), sql`${s.claims.status} <> 'void'`));
+    .where(and(eq(s.claims.practiceId, ctx.practiceId), eq(s.claims.kind, "claim"), eq(s.claims.ordinal, 1), sql`${s.claims.status} not in ('void','replaced')`));
   return ctx.db
     .select({
       id: s.chartEntries.id,
@@ -80,6 +82,8 @@ export async function listClaims(ctx: Ctx, f: { patientId?: number; status?: str
       sentAt: s.claims.sentAt,
       paidOn: s.claims.paidOn,
       createdAt: s.claims.createdAt,
+      replacesClaimId: s.claims.replacesClaimId,
+      resentAt: s.claims.resentAt,
       daysOut: sql<number | null>`case when ${s.claims.sentAt} is null then null else (current_date - ${s.claims.sentAt}::date) end`,
       ...claimTotals,
     })
@@ -168,6 +172,9 @@ export async function getClaim(ctx: Ctx, claimId: number) {
     id: row.claim.id,
     kind: row.claim.kind,
     ordinal: row.claim.ordinal === 2 ? 2 : 1,
+    frequency: row.claim.replacesClaimId ? "7" : "1",
+    originalPayerClaimNumber: row.claim.replacesClaimId ? row.claim.replacesPayerClaimNumber : null,
+    remarks: row.claim.note,
     practice: {
       name: ctx.practice.name,
       billingName: ctx.practice.billingName,
@@ -221,6 +228,31 @@ export async function getClaim(ctx: Ctx, claimId: number) {
 
   const issues: ClaimIssue[] = checkClaim(data, { electronic: row.claim.sendMethod !== "paper" });
 
+  // corrections: the claim this one replaces, and the one that replaces it
+  let original: { id: number; status: string; payerClaimNumber: string | null; recoupedOn: string | null; paidCents: number; writeoffCents: number } | null = null;
+  if (row.claim.replacesClaimId) {
+    const [o] = await ctx.db.select().from(s.claims).where(and(eq(s.claims.practiceId, ctx.practiceId), eq(s.claims.id, row.claim.replacesClaimId)));
+    if (o) {
+      const st = await standingPosting(ctx.db, o.id);
+      original = { id: o.id, status: o.status, payerClaimNumber: o.payerClaimNumber, recoupedOn: o.recoupedOn, paidCents: st.paidCents, writeoffCents: st.writeoffCents };
+    }
+  }
+  const replacedBy = await replacementOf(ctx.db, row.claim.id);
+  const standing = row.claim.status === "replaced" && !row.claim.recoupedOn ? await standingPosting(ctx.db, row.claim.id) : null;
+  const addable =
+    row.claim.status === "draft" && row.claim.kind === "claim" && row.claim.ordinal === 1
+      ? await (async () => {
+          const ids = await addableEntryIds(ctx.db, ctx.practiceId, row.claim);
+          if (!ids.length) return [];
+          return ctx.db
+            .select({ id: s.chartEntries.id, code: s.procedureCodes.code, description: s.procedureCodes.description, tooth: s.chartEntries.tooth, surfaces: s.chartEntries.surfaces, area: s.chartEntries.area, completedOn: s.chartEntries.completedOn, feeCents: s.chartEntries.feeCents })
+            .from(s.chartEntries)
+            .innerJoin(s.procedureCodes, eq(s.procedureCodes.id, s.chartEntries.procedureCodeId))
+            .where(inArray(s.chartEntries.id, ids))
+            .orderBy(desc(s.chartEntries.completedOn), asc(s.chartEntries.id));
+        })()
+      : [];
+
   return {
     claim: row.claim,
     carrier: row.carrier,
@@ -233,6 +265,12 @@ export async function getClaim(ctx: Ctx, claimId: number) {
     payments,
     primaryClaim,
     secondaryClaim: secondary ?? null,
+    original,
+    replacedBy,
+    /** a replaced claim's payment the payer hasn't taken back yet */
+    takeBack: standing && standing.paidCents + standing.writeoffCents > 0 ? standing : null,
+    addable,
+    options: { ...correctionOptions(row.claim), correct: correctionOptions(row.claim).correct && !replacedBy && !secondary },
     canCreateSecondary: row.claim.kind === "claim" && row.claim.ordinal === 1 && ["paid", "denied"].includes(row.claim.status) && !secondary && !!hasSecondaryCoverage,
   };
 }

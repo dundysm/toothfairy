@@ -33,5 +33,6 @@ export const CLAIM_STATUS: Record<string, { label: string; cls: string }> = {
   paid: { label: "Paid", cls: "bg-emerald-50 text-emerald-700" },
   denied: { label: "Denied", cls: "bg-red-50 text-red-700" },
   received: { label: "Result received", cls: "bg-emerald-50 text-emerald-700" },
+  replaced: { label: "Replaced", cls: "bg-slate-100 text-slate-500" },
   void: { label: "Void", cls: "bg-slate-100 text-slate-400 line-through" },
 };

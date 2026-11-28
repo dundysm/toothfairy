@@ -203,6 +203,19 @@ Colours are the `--brand-*` and `--nav-*` tokens in `src/app/globals.css`.
   pre-authorizations from a treatment plan; outstanding claims + insurance
   aging. Practice settings hold billing identity (NPI, EIN, address) and
   provider NPIs.
+- **Corrected claims and resubmission** — a draft claim can be fixed in place:
+  tooth / surfaces / quadrant (also corrected on the procedure in the chart),
+  date of service, take a procedure off, add the patient's unbilled work, and
+  remarks for the payer (ADA box 35, NTE on the 837D). "Correct claim" on a
+  claim the payer already has makes a corrected copy that goes out as a
+  replacement (837D frequency 7 with the payer's claim number for the
+  original); when it's sent the original becomes Replaced. If the original
+  was paid, the payer's take-back reverses its payment and write-off (tick it
+  while posting the corrected EOB, use "Payer took back payment", or let the
+  ERA do it: a reversal of a replaced claim posts on its own when the amount
+  matches). "Rejected — fix it" puts a claim the clearinghouse bounced back
+  to draft with the reason; "Sent it again" records a resend; a voided claim
+  that went out electronically can download a cancellation (frequency 8).
 - **ERA (835) auto-posting** — Claims → ERAs: load the 835 files your
   clearinghouse gives you (drag and drop, several at once; a file loaded twice
   is skipped). Each payment (check or EFT) lists its claims, matched by the
@@ -210,7 +223,8 @@ Colours are the `--brand-*` and `--nav-*` tokens in `src/app/globals.css`.
   now carries (or code and date). Clean claims post in one click: insurance
   payment dated the payment date (or the first open day) with the trace
   number, contractual write-offs (CO / PI), deductible, patient share, and
-  denial reasons in plain words (CARC codes). A claim the payer reversed, one
+  denial reasons in plain words (CARC codes). A claim the payer reversed (other
+  than a replaced claim's take-back), one
   from another system, a line the payer left out, claim-level adjustments on
   a multi-line claim, negative amounts, or a claim billed to a different
   carrier are held with the reason. The payment is checked against the claims

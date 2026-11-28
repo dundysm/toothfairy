@@ -4,11 +4,15 @@ import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useState, useTransition } from "react";
 import {
+  correctClaim,
   createSecondaryClaim,
   markClaimAccepted,
   markClaimSent,
   postClaimPayment,
   recordPredetermination,
+  rejectClaim,
+  resendClaim,
+  takeBackPayment,
   undoClaimPayment,
   voidClaim,
   type ClaimResult,
@@ -33,6 +37,8 @@ type Line = {
 };
 
 type Totals = { fee: number; expected: number; paid: number; writeoff: number; approved: number; prior: number };
+type Options = { correct: boolean; rejected: boolean; resend: boolean; cancellation: boolean; cancellationReady: boolean };
+type Original = { id: number; status: string; paidCents: number; writeoffCents: number; recoupedOn: string | null };
 
 const dollars = (c: number) => (c / 100).toFixed(2);
 
@@ -48,8 +54,13 @@ export function ClaimWorkbench(props: {
   lines: Line[];
   totals: Totals;
   adjudicated: boolean;
+  options: Options;
+  takeBack: { paidCents: number; writeoffCents: number } | null;
+  original: Original | null;
+  payerClaimNumber: string | null;
+  hideTable: boolean;
 }) {
-  const { claimId, status, kind, today, canManage, canPost, canCreateSecondary, hasErrors, lines, totals, adjudicated } = props;
+  const { claimId, status, kind, today, canManage, canPost, canCreateSecondary, hasErrors, lines, totals, adjudicated, options, takeBack, original, payerClaimNumber, hideTable } = props;
   const router = useRouter();
   const [mode, setMode] = useState<"none" | "post" | "predet">("none");
   const [error, setError] = useState<{ msg: string; issues?: string[] } | null>(null);
@@ -110,12 +121,69 @@ export function ClaimWorkbench(props: {
               Undo payment
             </button>
           )}
+          {options.correct && (
+            <button
+              className="btn btn-sm"
+              disabled={pending}
+              onClick={() =>
+                run(() => correctClaim(claimId), {
+                  confirm: "Start a corrected claim? It copies this claim so you can fix it, and goes to the payer as a replacement. This claim stays as it is until the correction is sent.",
+                  onOk: (r) => r.id && router.push(`/claims/${r.id}`),
+                })
+              }
+              title="Wrong tooth, surface, date or a missing procedure on a claim the payer already has"
+            >
+              Correct claim
+            </button>
+          )}
+          {options.rejected && (
+            <button
+              className="btn btn-sm"
+              disabled={pending}
+              onClick={() => {
+                const why = prompt("Rejected before the payer took it in? Enter the reason from the rejection report — the claim goes back to Draft to fix and send again:");
+                if (why) run(() => rejectClaim(claimId, why));
+              }}
+            >
+              Rejected — fix it
+            </button>
+          )}
+          {options.resend && (
+            <button className="btn btn-sm" disabled={pending} onClick={() => run(() => resendClaim(claimId), { confirm: "Record that you sent this claim again? Print it or download the 837D again to send it." })}>
+              Sent it again
+            </button>
+          )}
+          {takeBack && canPost && (
+            <button
+              className="btn btn-sm"
+              disabled={pending}
+              onClick={() => run(() => takeBackPayment(claimId, today), { confirm: `Record that the payer took back its ${money(takeBack.paidCents)} payment on this claim today? The payment${takeBack.writeoffCents ? " and its write-off" : ""} will be reversed in the ledger.` })}
+            >
+              Payer took back payment
+            </button>
+          )}
           <div className="ml-auto flex gap-2">
             <Link className="btn btn-sm" href={`/claims/${claimId}/print`}>Print claim</Link>
-            <a className="btn btn-sm" href={`/claims/${claimId}/837`}>Download 837D</a>
+            {status !== "void" && <a className="btn btn-sm" href={`/claims/${claimId}/837`}>Download 837D</a>}
+            {options.cancellation && options.cancellationReady && (
+              <a className="btn btn-sm" href={`/claims/${claimId}/837?cancel=1`} title="Tells the payer to cancel this claim (837D frequency 8)">Download cancellation 837D</a>
+            )}
             {["draft", "sent", "accepted"].includes(status) && (
-              <button className="btn btn-sm btn-danger" disabled={pending} onClick={() => run(() => voidClaim(claimId), { confirm: "Void this claim? The procedures go back to Not yet billed." })}>
-                Void
+              <button
+                className="btn btn-sm btn-danger"
+                disabled={pending}
+                onClick={() =>
+                  run(() => voidClaim(claimId), {
+                    confirm:
+                      original && status === "draft"
+                        ? `Discard this corrected claim? Claim #${original.id} stays as it is.`
+                        : status === "draft"
+                          ? "Void this claim? The procedures go back to Not yet billed."
+                          : "Void this claim? The procedures go back to Not yet billed. The payer still has it — if it went out electronically you can then download a cancellation for the payer; otherwise call them.",
+                  })
+                }
+              >
+                {original && status === "draft" ? "Discard" : "Void"}
               </button>
             )}
           </div>
@@ -129,11 +197,15 @@ export function ClaimWorkbench(props: {
         </div>
       )}
 
+      {options.cancellation && !options.cancellationReady && canManage && (
+        <p className="text-[12px] text-muted">This claim went out electronically. To cancel it with the payer electronically, Toothfairy needs the payer&apos;s claim number (from the EOB or acceptance report). Without it, call the payer.</p>
+      )}
+
       {mode === "post" ? (
-        <PaymentForm claimId={claimId} lines={lines} today={today} pending={pending} onSubmit={(input) => run(() => postClaimPayment(input))} onCancel={() => setMode("none")} />
+        <PaymentForm claimId={claimId} lines={lines} today={today} pending={pending} payerClaimNumber={payerClaimNumber} original={original} onSubmit={(input) => run(() => postClaimPayment(input))} onCancel={() => setMode("none")} />
       ) : mode === "predet" ? (
         <PredetForm claimId={claimId} lines={lines} pending={pending} onSubmit={(input) => run(() => recordPredetermination(input))} onCancel={() => setMode("none")} />
-      ) : (
+      ) : hideTable ? null : (
         <section className="card overflow-x-auto">
           <table className="table">
             <thead>
@@ -222,12 +294,17 @@ function PaymentForm(props: {
   lines: Line[];
   today: string;
   pending: boolean;
+  payerClaimNumber: string | null;
+  original: Original | null;
   onSubmit: (input: Parameters<typeof postClaimPayment>[0]) => void;
   onCancel: () => void;
 }) {
-  const { claimId, lines, today, pending, onSubmit, onCancel } = props;
+  const { claimId, lines, today, pending, original, onSubmit, onCancel } = props;
   const [paidOn, setPaidOn] = useState(today);
   const [reference, setReference] = useState("");
+  const [payerNum, setPayerNum] = useState(props.payerClaimNumber ?? "");
+  const canRecoup = !!original && original.status === "replaced" && !original.recoupedOn && original.paidCents + original.writeoffCents > 0;
+  const [recoup, setRecoup] = useState(canRecoup);
   const [method, setMethod] = useState("eft");
   const [rows, setRows] = useState(() =>
     Object.fromEntries(lines.map((l) => [l.id, { paid: dollars(l.expectedCents), writeoff: "", deductible: "", denialReason: "" }])),
@@ -242,7 +319,7 @@ function PaymentForm(props: {
       className="card flex flex-col gap-3 p-4"
       onSubmit={(e) => {
         e.preventDefault();
-        onSubmit({ claimId, paidOn, reference, method, lines: lines.map((l) => ({ lineId: l.id, ...rows[l.id] })) });
+        onSubmit({ claimId, paidOn, reference, method, payerClaimNumber: payerNum, recoupOriginal: canRecoup && recoup, lines: lines.map((l) => ({ lineId: l.id, ...rows[l.id] })) });
       }}
     >
       <h2 className="text-[13px] font-semibold">Post payment from the EOB</h2>
@@ -265,7 +342,21 @@ function PaymentForm(props: {
           <label className="label" htmlFor="ref">{method === "check" ? "Check #" : "EFT trace / reference"}</label>
           <input id="ref" className="input" value={reference} onChange={(e) => setReference(e.target.value)} />
         </div>
+        <div>
+          <label className="label" htmlFor="pcn">Payer claim #</label>
+          <input id="pcn" className="input w-40 font-mono" value={payerNum} onChange={(e) => setPayerNum(e.target.value)} placeholder="from the EOB" />
+        </div>
       </div>
+      {canRecoup && original && (
+        <label className="flex items-start gap-2 rounded-md bg-bg px-3 py-2 text-[13px]">
+          <input type="checkbox" className="mt-0.5" checked={recoup} onChange={(e) => setRecoup(e.target.checked)} />
+          <span>
+            The payer took back the {money(original.paidCents)} it paid on the original claim #{original.id}
+            {original.writeoffCents ? ` (its ${money(original.writeoffCents)} write-off is reversed too)` : ""}. Enter the full amounts for this corrected claim below.
+            <span className="block text-[12px] text-muted">Untick if the EOB only shows the difference, and post just that.</span>
+          </span>
+        </label>
+      )}
       <div className="overflow-x-auto">
         <table className="table">
           <thead>

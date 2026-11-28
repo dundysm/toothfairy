@@ -14,7 +14,23 @@ import { money } from "./money";
  */
 
 export type OurLine = { id: number; code: string; serviceDate: string | null; feeCents: number; priorPaidCents: number | null };
-export type OurClaim = { id: number; kind: "claim" | "predetermination"; status: string; ordinal: number; remittanceId: number | null; patientName: string; totalFeeCents: number; carrierName?: string; carrierPayerId?: string | null; lines: OurLine[] };
+export type OurClaim = {
+  id: number;
+  kind: "claim" | "predetermination";
+  status: string;
+  ordinal: number;
+  remittanceId: number | null;
+  patientName: string;
+  totalFeeCents: number;
+  carrierName?: string;
+  carrierPayerId?: string | null;
+  lines: OurLine[];
+  /** a replaced claim: what's still posted from the payer, whether it was taken back, and the claim that replaced it */
+  standingPaidCents?: number;
+  recoupedOn?: string | null;
+  recoupRemittanceId?: number | null;
+  replacedBy?: number | null;
+};
 
 export type PlannedLine = {
   lineId: number;
@@ -35,6 +51,8 @@ export type ClaimPlan = {
   claimId: number | null;
   patientName: string;
   state: "ready" | "posted_here" | "posted_before" | "attention";
+  /** post = an ordinary payment on the claim; recoup = the payer taking back what it paid on a replaced claim */
+  action: "post" | "recoup";
   problem: string | null;
   warnings: string[];
   lines: PlannedLine[];
@@ -95,14 +113,24 @@ function matchLines(rc: RemitClaim, ours: OurLine[]): { pairs: [OurLine, RemitLi
 
 export function planClaim(index: number, rc: RemitClaim, ours: Map<number, OurClaim>, remittanceId: number | null, payerId: string | null = null): ClaimPlan {
   const name = rc.patient ? `${rc.patient.firstName} ${rc.patient.lastName}`.trim() : "";
-  const base: ClaimPlan = { index, remit: rc, claimId: null, patientName: name, state: "attention", problem: null, warnings: [], lines: [], paidCents: rc.paidCents, writeoffCents: 0 };
+  const base: ClaimPlan = { index, remit: rc, claimId: null, patientName: name, state: "attention", action: "post", problem: null, warnings: [], lines: [], paidCents: rc.paidCents, writeoffCents: 0 };
   const id = /^\d+$/.test(rc.patientControl) ? Number(rc.patientControl) : null;
   const c = id != null ? ours.get(id) : undefined;
   if (!c) return { ...base, problem: `No claim #${rc.patientControl} in Toothfairy — it may have been sent from another system` };
   const out: ClaimPlan = { ...base, claimId: c.id, patientName: c.patientName };
   if (c.remittanceId != null && c.remittanceId === remittanceId) return { ...out, state: "posted_here" };
   if (c.kind !== "claim") return { ...out, problem: "This is a pre-authorization — record the result on the claim" };
+  if (rc.status === "22" && c.status === "replaced") {
+    // reversal of a claim a corrected claim replaced: the payer takes its money back and pays the correction
+    const by = c.replacedBy ? ` (replaced by corrected claim #${c.replacedBy})` : "";
+    if (c.recoupedOn) return { ...out, action: "recoup", state: c.recoupRemittanceId === remittanceId ? "posted_here" : "posted_before" };
+    const standing = c.standingPaidCents ?? 0;
+    if (standing <= 0) return { ...out, action: "recoup", problem: `The payer is taking back ${money(-rc.paidCents)} on claim #${c.id}${by}, but nothing paid is posted on it — check it by hand` };
+    if (-rc.paidCents !== standing) return { ...out, action: "recoup", problem: `The payer is taking back ${money(-rc.paidCents)} on claim #${c.id}${by}, but ${money(standing)} was posted — take it back by hand` };
+    return { ...out, action: "recoup", state: "ready", warnings: [`Takes back the ${money(standing)} paid on claim #${c.id}${by}, with its write-off`], paidCents: rc.paidCents };
+  }
   if (rc.status === "22") return { ...out, problem: "The payer is taking back an earlier payment on this claim — undo that payment and post the correction by hand" };
+  if (c.status === "replaced") return { ...out, problem: `Claim #${c.id} was replaced by ${c.replacedBy ? `corrected claim #${c.replacedBy}` : "a corrected claim"} — post this by hand` };
   if (c.status === "paid" || c.status === "denied") return { ...out, state: "posted_before" };
   if (c.status === "void") return { ...out, problem: "This claim was voided in Toothfairy" };
   if (c.status === "draft") return { ...out, problem: "This claim is still marked as not sent — mark it sent, then post" };

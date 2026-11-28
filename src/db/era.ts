@@ -3,6 +3,7 @@ import { and, desc, eq, inArray, sql } from "drizzle-orm";
 import * as s from "./schema";
 import type { AnyDb } from "./recall-setup";
 import { postClaimLines, PostingError } from "./claim-posting";
+import { CorrectionError, recoupClaim, replacementOf, standingPosting } from "./claim-corrections";
 import { planRemittance, type OurClaim } from "../lib/era";
 import { addDays } from "../lib/dates";
 import { parse835, type Remittance } from "../lib/x12-835";
@@ -96,6 +97,9 @@ async function ourClaims(db: AnyDb, practiceId: number, r: Remittance) {
       carrierPayerId,
       totalFeeCents: mine.reduce((a, l) => a + l.feeCents, 0),
       lines: mine.map((l) => ({ id: l.id, code: l.code, serviceDate: l.serviceDate, feeCents: l.feeCents, priorPaidCents: l.priorPaidCents })),
+      ...(c.status === "replaced"
+        ? { standingPaidCents: (await standingPosting(db, c.id)).paidCents, recoupedOn: c.recoupedOn, recoupRemittanceId: c.recoupRemittanceId, replacedBy: (await replacementOf(db, c.id))?.id ?? null }
+        : {}),
     });
   }
   return out;
@@ -127,6 +131,11 @@ export async function postEra(db: AnyDb, practice: Practice, remittanceId: numbe
   for (const c of plan.claims) {
     if (!want.has(c.index) || c.state !== "ready" || c.claimId == null) continue;
     try {
+      if (c.action === "recoup") {
+        const back = await recoupClaim(db, practice.id, userId, c.claimId, { postedOn: paidOn, remittanceId: row.id });
+        posted.push({ claimId: c.claimId, paidCents: -back.paidCents });
+        continue;
+      }
       const r = await postClaimLines(db, practice.id, userId, c.claimId, {
         paidOn,
         reference: row.traceNumber,
@@ -137,7 +146,7 @@ export async function postEra(db: AnyDb, practice: Practice, remittanceId: numbe
       });
       posted.push({ claimId: c.claimId, paidCents: r.paidCents });
     } catch (e) {
-      if (!(e instanceof PostingError)) throw e;
+      if (!(e instanceof PostingError) && !(e instanceof CorrectionError)) throw e;
       failed.push(`Claim #${c.claimId}: ${e.message}`);
     }
   }

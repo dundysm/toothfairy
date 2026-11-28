@@ -9,6 +9,7 @@ import { audit, getContext } from "@/lib/session";
 import { CLAIM_STATUS } from "@/lib/status";
 import { getClaim } from "@/server/claims";
 import { ClaimWorkbench } from "./claim-workbench";
+import { ClaimEditor } from "./claim-editor";
 import { DocumentsPanel } from "@/components/documents-panel";
 import { listDocuments } from "@/db/doc-store";
 import { toDocView } from "@/server/documents";
@@ -48,6 +49,8 @@ async function ClaimView({ params }: Pick<Props, "params">) {
     { fee: 0, expected: 0, paid: 0, writeoff: 0, approved: 0, prior: 0 },
   );
   const adjudicated = c.status === "paid" || c.status === "denied";
+  const tz = ctx.practice.timezone;
+  const editing = c.status === "draft" && ctx.can("claims.manage");
   const errors = d.issues.filter((i) => i.level === "error");
   const warnings = d.issues.filter((i) => i.level === "warning");
 
@@ -77,7 +80,13 @@ async function ClaimView({ params }: Pick<Props, "params">) {
             <dt className="text-muted">Dentist</dt>
             <dd>{d.provider ? `${d.provider.firstName} ${d.provider.lastName}` : "—"}</dd>
             <dt className="text-muted">Sent</dt>
-            <dd>{c.sentAt ? `${formatDate(localISODate(c.sentAt, ctx.practice.timezone))} (${c.sendMethod})` : "Not yet"}</dd>
+            <dd>{c.sentAt ? `${formatDate(localISODate(c.sentAt, tz))} (${c.sendMethod})` : "Not yet"}</dd>
+            {c.resentAt && (
+              <>
+                <dt className="text-muted">Sent again</dt>
+                <dd>{formatDate(localISODate(c.resentAt, tz))}{c.resendCount > 1 ? ` (${c.resendCount} times)` : ""}</dd>
+              </>
+            )}
             {c.payerClaimNumber && (
               <>
                 <dt className="text-muted">Payer claim #</dt>
@@ -99,6 +108,40 @@ async function ClaimView({ params }: Pick<Props, "params">) {
           </dl>
         </div>
       </div>
+
+      {d.original && (
+        <div className="card border-accent/40 bg-accent-soft px-4 py-2.5 text-[13px]">
+          <strong>Corrected claim</strong> — replaces <Link className="underline" href={`/claims/${d.original.id}`}>claim #{d.original.id}</Link>
+          {c.replacesPayerClaimNumber ? ` (payer claim #${c.replacesPayerClaimNumber})` : ""}.{" "}
+          {c.status === "draft"
+            ? <>It goes to the payer as a replacement; when you mark it sent, #{d.original.id} becomes Replaced.</>
+            : d.original.status === "replaced" && d.original.recoupedOn
+              ? <>The payer took back the original payment on {formatDate(d.original.recoupedOn)}.</>
+              : d.original.status === "replaced" && d.original.paidCents > 0
+                ? <>The {money(d.original.paidCents)} paid on #{d.original.id} is still posted — tick &ldquo;payer took back&rdquo; when you post this claim&apos;s EOB if the payer took it back.</>
+                : null}
+        </div>
+      )}
+      {c.status === "replaced" && (
+        <div className="card px-4 py-2.5 text-[13px]">
+          Replaced by {d.replacedBy ? <Link className="underline" href={`/claims/${d.replacedBy.id}`}>corrected claim #{d.replacedBy.id}</Link> : "a corrected claim"}.{" "}
+          {c.recoupedOn
+            ? <>The payer took back its payment on {formatDate(c.recoupedOn)}.</>
+            : d.takeBack
+              ? <>The payer&apos;s {money(d.takeBack.paidCents)} payment is still posted here. When the payer takes it back, use &ldquo;Payer took back payment&rdquo; — or tick the box when posting the corrected claim&apos;s EOB. ERAs do it on their own.</>
+              : null}
+        </div>
+      )}
+      {c.status !== "replaced" && d.replacedBy && (
+        <div className="card px-4 py-2.5 text-[13px]">
+          <Link className="underline" href={`/claims/${d.replacedBy.id}`}>Corrected claim #{d.replacedBy.id}</Link> is being prepared ({d.replacedBy.status}). This claim is replaced once it&apos;s sent.
+        </div>
+      )}
+      {c.status === "draft" && c.rejectedAt && (
+        <div className="card border-danger/40 px-4 py-2.5 text-[13px]">
+          <strong className="text-danger">Rejected {formatDate(localISODate(c.rejectedAt, tz))}:</strong> {c.rejectReason} — fix it below and send it again.
+        </div>
+      )}
 
       {c.status === "draft" && (errors.length > 0 || warnings.length > 0) && (
         <div className={`card px-4 py-3 text-[13px] ${errors.length ? "border-danger/40" : "border-warn/40"}`}>
@@ -141,7 +184,28 @@ async function ClaimView({ params }: Pick<Props, "params">) {
         }))}
         totals={totals}
         adjudicated={adjudicated}
+        options={d.options}
+        takeBack={d.takeBack ? { paidCents: d.takeBack.paidCents, writeoffCents: d.takeBack.writeoffCents } : null}
+        original={d.original}
+        payerClaimNumber={c.payerClaimNumber}
+        hideTable={editing}
       />
+
+      {editing && (
+        <ClaimEditor
+          claimId={c.id}
+          isPredet={isPredet}
+          isCorrection={!!c.replacesClaimId}
+          today={ctx.today}
+          remarks={c.note}
+          originalPayerClaimNumber={c.replacesPayerClaimNumber}
+          lines={d.lines.map((l) => ({ id: l.id, code: l.code, description: l.description, treatmentArea: l.treatmentArea, tooth: l.tooth, surfaces: l.surfaces, area: l.area, serviceDate: l.serviceDate, feeCents: l.feeCents, expectedCents: l.expectedCents }))}
+          addable={d.addable.map((a) => ({ id: a.id, code: a.code, description: a.description, where: [a.tooth ? `#${a.tooth}` : a.area, a.surfaces].filter(Boolean).join(" "), completedOn: a.completedOn, feeCents: a.feeCents }))}
+        />
+      )}
+      {!editing && c.note && (
+        <p className="text-[13px]"><span className="text-muted">Remarks for the payer:</span> {c.note}</p>
+      )}
 
       {d.payments.length > 0 && (
         <section className="card overflow-hidden">

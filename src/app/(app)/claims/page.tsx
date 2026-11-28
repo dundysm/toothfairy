@@ -18,7 +18,7 @@ const VIEWS = [
   { key: "drafts", label: "Ready to send" },
   { key: "unbilled", label: "Not yet billed" },
   { key: "preauth", label: "Pre-authorizations" },
-  { key: "closed", label: "Paid & denied" },
+  { key: "closed", label: "Closed" },
 ] as const;
 
 export default function ClaimsPage({ searchParams }: PageProps<"/claims">) {
@@ -48,7 +48,7 @@ async function Claims({ searchParams }: { searchParams: PageProps<"/claims">["se
     drafts: all.filter((c) => c.status === "draft").length,
     unbilled: unbilled.length,
     preauth: all.filter((c) => c.kind === "predetermination" && c.status !== "void").length,
-    closed: claimsOnly.filter((c) => ["paid", "denied"].includes(c.status)).length,
+    closed: claimsOnly.filter((c) => ["paid", "denied", "replaced"].includes(c.status)).length,
   };
   const rows =
     view === "outstanding"
@@ -57,7 +57,7 @@ async function Claims({ searchParams }: { searchParams: PageProps<"/claims">["se
         ? all.filter((c) => c.status === "draft")
         : view === "preauth"
           ? all.filter((c) => c.kind === "predetermination" && c.status !== "void")
-          : claimsOnly.filter((c) => ["paid", "denied"].includes(c.status));
+          : claimsOnly.filter((c) => ["paid", "denied", "replaced"].includes(c.status));
 
   const buckets: [string, number][] = [
     ["0–30 days", aging.d0_30],
